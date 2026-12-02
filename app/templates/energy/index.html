@@ -1,14 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Energy & Carbon | Green-Compute{% endblock %}
+{% block page_title %}Energy &amp; Carbon{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Energy Monitoring &amp; Carbon Estimate</h1>
-    <p class="subtitle">
-      Estimated from rated power and usage hours (India CEA grid factor: {{ stats.emission_factor }} kg CO<sub>2</sub>/kWh) unless entered from a meter
-    </p>
-  </div>
+  <p class="subtitle" style="margin: 0;">
+    Estimated from rated power and usage hours (India CEA grid factor: {{ stats.emission_factor }} kg CO<sub>2</sub>/kWh) unless entered from a meter
+  </p>
   <div class="actions-row">
     <form method="post" action="{{ url_for('energy.generate_daily') }}">
       <button class="btn btn-primary" type="submit">Record Today's Estimates</button>

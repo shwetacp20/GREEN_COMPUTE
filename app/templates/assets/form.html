@@ -1,13 +1,11 @@
 {% extends "base.html" %}
 {% set is_edit = asset is not none %}
 {% block title %}{{ 'Edit Asset' if is_edit else 'Register Asset' }} | Green-Compute{% endblock %}
+{% block page_title %}{{ 'Edit Asset: ' + asset.asset_name if is_edit else 'Register New Asset' }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>{{ 'Edit Asset: ' + asset.asset_name if is_edit else 'Register New Asset' }}</h1>
-    <p class="subtitle">Record hardware details, power rating, and owning department</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Record hardware details, power rating, and owning department</p>
   <a class="btn" href="{{ url_for('assets.detail_asset', asset_id=asset.asset_id) if is_edit else url_for('assets.list_assets') }}">Cancel</a>
 </div>
 

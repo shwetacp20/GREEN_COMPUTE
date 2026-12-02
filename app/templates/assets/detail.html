@@ -1,15 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ asset.asset_name }} | Green-Compute{% endblock %}
+{% block page_title %}{{ asset.asset_name }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>{{ asset.asset_name }}</h1>
-    <p class="subtitle">
-      Asset #{{ asset.asset_id }} &middot; {{ asset.type or 'Hardware' }} &middot;
-      {{ asset.department.dept_name if asset.department else 'Unassigned Department' }}
-    </p>
-  </div>
+  <p class="subtitle" style="margin: 0;">
+    Asset #{{ asset.asset_id }} &middot; {{ asset.type or 'Hardware' }} &middot;
+    {{ asset.department.dept_name if asset.department else 'Unassigned Department' }}
+  </p>
   <div class="actions-row">
     <a class="btn" href="{{ url_for('assets.list_assets') }}">All Assets</a>
     <a class="btn" href="{{ url_for('assets.edit_asset', asset_id=asset.asset_id) }}">Edit</a>

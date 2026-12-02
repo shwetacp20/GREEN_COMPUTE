@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Edit Department | Green-Compute{% endblock %}
+{% block page_title %}Rename Department{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Rename Department</h1>
-    <p class="subtitle">Current name: {{ department.dept_name }}</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Current name: {{ department.dept_name }}</p>
   <a class="btn" href="{{ url_for('departments.index') }}">Back to Departments</a>
 </div>
 

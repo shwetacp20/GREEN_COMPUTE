@@ -1,45 +1,77 @@
 {% extends "base.html" %}
 {% block title %}Sign In | Green-Compute{% endblock %}
 
-{% block content %}
-<div class="card auth-box">
-  <h1>Sign In</h1>
-  <p class="subtitle">Lab Asset &amp; E-waste Lifecycle Tracker</p>
+{% block auth_content %}
+<div class="login-card">
+  <div class="login-header">
+    <div class="login-logo-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+        <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+      </svg>
+    </div>
+    <div class="login-brand-title">Green-Compute</div>
+    <p class="login-subtitle">Lab Asset &amp; E-waste Lifecycle Tracker</p>
+  </div>
 
-  <form method="post" action="{{ url_for('auth.login', next=next) }}" style="margin-top: 1rem;">
-    <div class="form-group">
-      <label>Login as</label>
-      <div class="role-tabs" role="radiogroup" aria-label="Login as">
-        <label class="role-tab">
-          <input type="radio" name="role" value="admin" {% if selected_role == 'admin' %}checked{% endif %}>
-          <span>Admin</span>
-        </label>
-        <label class="role-tab">
-          <input type="radio" name="role" value="lab_assistant" {% if selected_role != 'admin' %}checked{% endif %}>
-          <span>Lab Assistant</span>
-        </label>
+  <div class="login-body">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-list login-flashes">
+          {% for category, message in messages %}
+            <div class="flash flash-{{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <form method="post" action="{{ url_for('auth.login', next=next) }}" class="login-form">
+      <div class="form-group login-role-group">
+        <label>Login as</label>
+        <div class="role-tabs" role="radiogroup" aria-label="Login as">
+          <label class="role-tab">
+            <input type="radio" name="role" value="admin" {% if selected_role == 'admin' %}checked{% endif %}>
+            <span>Admin</span>
+          </label>
+          <label class="role-tab">
+            <input type="radio" name="role" value="lab_assistant" {% if selected_role != 'admin' %}checked{% endif %}>
+            <span>Lab Assistant</span>
+          </label>
+        </div>
       </div>
-    </div>
 
-    <div class="form-group">
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" required autofocus value="{{ email or '' }}" placeholder="you@example.com">
-    </div>
+      <div class="form-group">
+        <label for="email">Email</label>
+        <div class="input-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2"/>
+            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+          </svg>
+          <input id="email" name="email" type="email" required autofocus value="{{ email or '' }}" placeholder="you@example.com">
+        </div>
+      </div>
 
-    <div class="form-group">
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" required>
-    </div>
+      <div class="form-group">
+        <label for="password">Password</label>
+        <div class="input-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <input id="password" name="password" type="password" required>
+        </div>
+      </div>
 
-    <div class="form-group" style="flex-direction: row; align-items: center; gap: 0.5rem;">
-      <input id="remember" name="remember" type="checkbox" style="width: auto;">
-      <label for="remember" style="margin: 0; font-weight: 400;">Keep me signed in</label>
-    </div>
+      <div class="login-remember">
+        <input id="remember" name="remember" type="checkbox">
+        <label for="remember">Keep me signed in</label>
+      </div>
 
-    <button class="btn btn-primary" type="submit" style="width: 100%;">Sign In</button>
-  </form>
+      <button class="btn btn-primary login-submit" type="submit">Sign In</button>
+    </form>
+  </div>
 
-  <p class="subtitle" style="margin-top: 1rem;">
+  <p class="login-footer-note">
     Accounts are managed by an administrator. Contact your lab admin for access.
   </p>
 </div>

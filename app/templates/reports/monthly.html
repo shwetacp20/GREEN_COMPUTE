@@ -1,14 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Monthly Sustainability Report ({{ month_label }}) | Green-Compute{% endblock %}
+{% block page_title %}Monthly Sustainability Report &mdash; {{ month_label }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Monthly Sustainability Report &mdash; {{ month_label }}</h1>
-    <p class="subtitle">
-      Period: {{ start_date.isoformat() }} to {{ end_date.isoformat() }} &middot; Generated {{ today.isoformat() }}
-    </p>
-  </div>
+  <p class="subtitle" style="margin: 0;">
+    Period: {{ start_date.isoformat() }} to {{ end_date.isoformat() }} &middot; Generated {{ today.isoformat() }}
+  </p>
   <div class="actions-row no-print">
     <form method="get" action="{{ url_for('reports.monthly_report') }}" class="actions-row">
       <input name="month" type="month" value="{{ month_value }}" aria-label="Select reporting month" style="width: auto;">

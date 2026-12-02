@@ -1,15 +1,13 @@
 {% extends "base.html" %}
 {% block title %}E-waste: {{ record.asset.asset_name }} | Green-Compute{% endblock %}
+{% block page_title %}E-waste: {{ record.asset.asset_name }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>E-waste Record: {{ record.asset.asset_name }}</h1>
-    <p class="subtitle">
-      Disposal #{{ record.disp_id }} &middot; Asset Status: {{ record.asset.status }} &middot;
-      Workflow State: <strong>{{ record.status }}</strong>
-    </p>
-  </div>
+  <p class="subtitle" style="margin: 0;">
+    Disposal #{{ record.disp_id }} &middot; Asset Status: {{ record.asset.status }} &middot;
+    Workflow State: <strong>{{ record.status }}</strong>
+  </p>
   <div class="actions-row">
     <a class="btn" href="{{ url_for('ewaste.index') }}">All E-waste</a>
     <a class="btn" href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">Asset Detail</a>

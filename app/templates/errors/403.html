@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Access Denied | Green-Compute{% endblock %}
+{% block page_title %}403 &mdash; Access Denied{% endblock %}
 
 {% block content %}
-<div class="card auth-box">
-  <h1>403 &mdash; Access Denied</h1>
+<div class="card auth-box" style="margin-top: 2rem;">
+  <h2>403 &mdash; Access Denied</h2>
   <p class="subtitle">Only Admin users are permitted to perform this action.</p>
   <div style="margin-top: 1rem;">
-    <a class="btn btn-primary" href="{{ url_for('dashboard.index') }}">Back to Dashboard</a>
+    <a class="btn btn-primary" href="{{ url_for('assets.list_assets') if not current_user.is_admin else url_for('dashboard.index') }}">Back to Home</a>
   </div>
 </div>
 {% endblock %}

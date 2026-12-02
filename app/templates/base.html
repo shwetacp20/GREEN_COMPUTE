@@ -4,53 +4,152 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Green-Compute{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <header class="navbar">
-    <a class="brand" href="{{ url_for('dashboard.index') if current_user.is_authenticated else url_for('auth.login') }}">
-      Green-Compute
-    </a>
+  {% if current_user.is_authenticated %}
+    <div class="app-shell">
+      <aside class="sidebar" id="app-sidebar">
+        <a class="sidebar-brand" href="{{ url_for('dashboard.index') if current_user.is_admin else url_for('assets.list_assets') }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+            <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+          </svg>
+          <span>Green-Compute</span>
+        </a>
 
-    {% if current_user.is_authenticated %}
-      <nav class="nav-links">
-        <a href="{{ url_for('dashboard.index') }}" class="{% if request.blueprint == 'dashboard' %}active{% endif %}">Dashboard</a>
-        <a href="{{ url_for('assets.list_assets') }}" class="{% if request.blueprint == 'assets' %}active{% endif %}">Assets</a>
-        <a href="{{ url_for('maintenance.list_maintenance') }}" class="{% if request.blueprint == 'maintenance' %}active{% endif %}">Maintenance</a>
-        <a href="{{ url_for('energy.index') }}" class="{% if request.blueprint == 'energy' %}active{% endif %}">Energy</a>
-        <a href="{{ url_for('ewaste.index') }}" class="{% if request.blueprint == 'ewaste' %}active{% endif %}">E-waste</a>
-        <a href="{{ url_for('reports.index') }}" class="{% if request.blueprint == 'reports' %}active{% endif %}">Reports</a>
-        {% if current_user.is_admin %}
-          <a href="{{ url_for('departments.index') }}" class="{% if request.blueprint == 'departments' %}active{% endif %}">Departments</a>
-          <a href="{{ url_for('users.index') }}" class="{% if request.blueprint == 'users' %}active{% endif %}">Manage Assistants</a>
-        {% endif %}
-      </nav>
-      <div class="nav-user">
-        <span>{{ current_user.name }}</span>
-        <span class="badge {{ 'badge-admin' if current_user.is_admin else 'badge-staff' }}">
-          {{ current_user.role }}
-        </span>
-        <a class="btn btn-sm" href="{{ url_for('auth.logout') }}">Sign out</a>
+        <nav class="sidebar-nav" aria-label="Primary Navigation">
+          <a href="{{ url_for('dashboard.index') }}" class="nav-link {% if request.blueprint == 'dashboard' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="3" width="7" height="7" rx="1"/>
+              <rect x="14" y="14" width="7" height="7" rx="1"/>
+              <rect x="3" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            <span>Dashboard</span>
+          </a>
+
+          <a href="{{ url_for('assets.list_assets') }}" class="nav-link {% if request.blueprint == 'assets' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2"/>
+              <path d="M8 21h8"/>
+              <path d="M12 17v4"/>
+            </svg>
+            <span>Assets</span>
+          </a>
+
+          <a href="{{ url_for('maintenance.list_maintenance') }}" class="nav-link {% if request.blueprint == 'maintenance' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+            </svg>
+            <span>Maintenance</span>
+          </a>
+
+          <a href="{{ url_for('energy.index') }}" class="nav-link {% if request.blueprint == 'energy' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+            <span>Energy &amp; Carbon</span>
+          </a>
+
+          <a href="{{ url_for('ewaste.index') }}" class="nav-link {% if request.blueprint == 'ewaste' and request.endpoint != 'ewaste.recyclers' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6"/>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+            </svg>
+            <span>E-Waste Pipeline</span>
+          </a>
+
+          {% if current_user.is_admin %}
+            <a href="{{ url_for('ewaste.recyclers') }}" class="nav-link {% if request.endpoint == 'ewaste.recyclers' %}active{% endif %}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5"/>
+                <path d="M11 19h8.2a1.8 1.8 0 0 0 1.55-.89 1.77 1.77 0 0 0 0-1.78l-1.94-3.36"/>
+                <path d="m9.5 6.5 1.94-3.37a1.78 1.78 0 0 1 3.12 0l3.08 5.33"/>
+                <path d="M14 16.5 11.5 19 14 21.5"/>
+              </svg>
+              <span>Recyclers</span>
+            </a>
+          {% endif %}
+
+          <a href="{{ url_for('reports.index') }}" class="nav-link {% if request.blueprint == 'reports' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+            </svg>
+            <span>Reports</span>
+          </a>
+
+          {% if current_user.is_admin %}
+            <div class="sidebar-section-label">Administration</div>
+            <a href="{{ url_for('users.index') }}" class="nav-link {% if request.blueprint == 'users' %}active{% endif %}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+              <span>Manage Lab Assistants</span>
+            </a>
+
+            <a href="{{ url_for('departments.index') }}" class="nav-link {% if request.blueprint == 'departments' %}active{% endif %}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 21h18"/>
+                <path d="M5 21V7l8-4v18"/>
+                <path d="M19 21V11l-6-4"/>
+              </svg>
+              <span>Departments</span>
+            </a>
+          {% endif %}
+        </nav>
+      </aside>
+
+      <div class="app-main">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button class="mobile-menu-btn" type="button" aria-label="Toggle navigation" onclick="document.getElementById('app-sidebar').classList.toggle('open')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="3" y1="6" x2="21" y2="6"/>
+                <line x1="3" y1="12" x2="21" y2="12"/>
+                <line x1="3" y1="18" x2="21" y2="18"/>
+              </svg>
+            </button>
+            <h1 class="topbar-title">{% block page_title %}Dashboard{% endblock %}</h1>
+          </div>
+
+          <div class="topbar-right">
+            <span class="user-email">{{ current_user.email }}</span>
+            <span class="badge {{ 'badge-admin' if current_user.is_admin else 'badge-staff' }}">
+              {{ 'Admin' if current_user.is_admin else 'Lab Assistant' }}
+            </span>
+            <a class="btn btn-sm btn-outline" href="{{ url_for('auth.logout') }}">Sign Out</a>
+          </div>
+        </header>
+
+        <main class="page-container">
+          {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+              <div class="flash-list">
+                {% for category, message in messages %}
+                  <div class="flash flash-{{ category }}">{{ message }}</div>
+                {% endfor %}
+              </div>
+            {% endif %}
+          {% endwith %}
+
+          {% block content %}{% endblock %}
+        </main>
       </div>
-    {% else %}
-      <nav class="nav-links">
-        <a href="{{ url_for('auth.login') }}">Sign in</a>
-      </nav>
-    {% endif %}
-  </header>
-
-  <main class="container">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
-        <div class="flash-list">
-          {% for category, message in messages %}
-            <div class="flash flash-{{ category }}">{{ message }}</div>
-          {% endfor %}
-        </div>
-      {% endif %}
-    {% endwith %}
-
-    {% block content %}{% endblock %}
-  </main>
+    </div>
+  {% else %}
+    <div class="auth-shell">
+      {% block auth_content %}{% block content_unauth %}{% endblock %}{% endblock %}
+    </div>
+  {% endif %}
 </body>
 </html>

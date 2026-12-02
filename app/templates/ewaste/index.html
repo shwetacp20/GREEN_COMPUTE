@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}E-waste Management | Green-Compute{% endblock %}
+{% block page_title %}E-Waste Pipeline{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>E-waste Management</h1>
-    <p class="subtitle">Inspection, hazard tagging, storage monitoring (&gt;{{ storage_limit }} days), recycler handover, and disposal</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Inspection, hazard tagging, storage monitoring (&gt;{{ storage_limit }} days), recycler handover, and disposal</p>
   <div class="actions-row">
     {% if current_user.is_admin %}
       <a class="btn" href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>

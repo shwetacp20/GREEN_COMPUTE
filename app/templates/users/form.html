@@ -1,13 +1,11 @@
 {% extends "base.html" %}
 {% set is_edit = user is not none %}
 {% block title %}{{ 'Edit User' if is_edit else 'Add Lab Assistant' }} | Green-Compute{% endblock %}
+{% block page_title %}{{ 'Edit Account: ' + user.name if is_edit else 'Add Lab Assistant' }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>{{ 'Edit Account: ' + user.name if is_edit else 'Add Lab Assistant' }}</h1>
-    <p class="subtitle">Assign role (admin or lab_assistant) and account details</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Assign role (admin or lab_assistant) and account details</p>
   <a class="btn" href="{{ url_for('users.index') }}">Back to Users</a>
 </div>
 

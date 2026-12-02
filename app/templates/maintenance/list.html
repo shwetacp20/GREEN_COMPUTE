@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Maintenance Log | Green-Compute{% endblock %}
+{% block page_title %}Maintenance{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Maintenance Log</h1>
-    <p class="subtitle">Track repairs, preventive servicing, and upcoming due dates</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Track repairs, preventive servicing, and upcoming due dates</p>
   <a class="btn btn-primary" href="{{ url_for('maintenance.log_maintenance') }}">+ Log Maintenance</a>
 </div>
 

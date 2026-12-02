@@ -1,14 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Maintenance #{{ record.maint_id }} | Green-Compute{% endblock %}
+{% block page_title %}Maintenance #{{ record.maint_id }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Maintenance Record #{{ record.maint_id }}</h1>
-    <p class="subtitle">
-      Asset: <a href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">{{ record.asset.asset_name }}</a>
-    </p>
-  </div>
+  <p class="subtitle" style="margin: 0;">
+    Asset: <a href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">{{ record.asset.asset_name }}</a>
+  </p>
   <div class="actions-row">
     <a class="btn" href="{{ url_for('maintenance.list_maintenance') }}">All Maintenance</a>
     <a class="btn" href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">Asset Detail</a>

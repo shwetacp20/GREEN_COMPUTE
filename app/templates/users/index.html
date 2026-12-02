@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Manage Lab Assistants | Green-Compute{% endblock %}
+{% block page_title %}Manage Lab Assistants{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Manage Lab Assistants &amp; Users</h1>
-    <p class="subtitle">Add, edit, deactivate/reactivate accounts, and reset passwords</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Add, edit, deactivate/reactivate accounts, and reset passwords</p>
   <a class="btn btn-primary" href="{{ url_for('users.create_user') }}">+ Add Lab Assistant</a>
 </div>
 

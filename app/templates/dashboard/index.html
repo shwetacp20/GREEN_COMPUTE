@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Dashboard | Green-Compute{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Sustainability &amp; Operations Dashboard</h1>
-    <p class="subtitle">Asset lifecycle, energy/carbon trends, Green-Grade, and e-waste pipeline as of {{ today.isoformat() }}</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Asset lifecycle, energy/carbon trends, Green-Grade, and e-waste pipeline as of {{ today.isoformat() }}</p>
   <div class="actions-row">
     <a class="btn" href="{{ url_for('reports.monthly_report') }}">Monthly Report</a>
     <a class="btn" href="{{ url_for('maintenance.log_maintenance') }}">Log Maintenance</a>
@@ -14,32 +12,65 @@
   </div>
 </div>
 
-<section class="stats-grid">
+<section class="kpi-grid">
   <div class="stat-card">
-    <div class="stat-label">Total Assets</div>
-    <div class="stat-value">{{ stats.total_assets }}</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Overdue Maintenance</div>
-    <div class="stat-value danger">{{ stats.overdue_count }}</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">kg CO<sub>2</sub> This Month</div>
-    <div class="stat-value">{{ stats.co2_this_month }} <span style="font-size: 0.85rem; font-weight: 500;">kg</span></div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Items in Storage</div>
-    <div class="stat-value warn">{{ stats.items_in_storage }}</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">E-waste &gt;90d Storage</div>
-    <div class="stat-value {{ 'danger' if stats.ewaste_storage_alerts else '' }}">
-      <a href="{{ url_for('ewaste.index', status='Stored') }}" style="color: inherit;">{{ stats.ewaste_storage_alerts }}</a>
+    <div class="kpi-card-top">
+      <div class="stat-label">Total Assets</div>
+      <div class="kpi-icon kpi-icon--green" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 21h8"/>
+          <path d="M12 17v4"/>
+        </svg>
+      </div>
     </div>
+    <div class="stat-value">{{ stats.total_assets }}</div>
+    <div class="kpi-sub">{{ stats.active_assets }} Active &middot; {{ stats.ewaste_assets }} <span class="nowrap">E-waste/Disposed</span></div>
   </div>
+
+  <div class="stat-card {{ 'stat-card--amber' if stats.overdue_count > 0 else '' }}">
+    <div class="kpi-card-top">
+      <div class="stat-label">Overdue Maintenance</div>
+      <div class="kpi-icon kpi-icon--amber" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="8" x2="12" y2="12"/>
+          <line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+      </div>
+    </div>
+    <div class="stat-value">{{ stats.overdue_count }}</div>
+    <div class="kpi-sub">{{ stats.upcoming_count }} upcoming (30d)</div>
+  </div>
+
   <div class="stat-card">
-    <div class="stat-label">In Repair</div>
-    <div class="stat-value warn">{{ stats.repair_assets }}</div>
+    <div class="kpi-card-top">
+      <div class="stat-label">Monthly CO<sub>2</sub> Footprint (This Month)</div>
+      <div class="kpi-icon kpi-icon--green" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+      </div>
+    </div>
+    <div class="stat-value">{{ stats.co2_this_month }} <span class="stat-unit">kg</span></div>
+    <div class="kpi-sub">{{ stats.kwh_this_month }} kWh this month</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="kpi-card-top">
+      <div class="stat-label">Items in Storage</div>
+      <div class="kpi-icon kpi-icon--slate" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="4" width="20" height="5" rx="1"/>
+          <path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/>
+          <path d="M10 13h4"/>
+        </svg>
+      </div>
+    </div>
+    <div class="stat-value">{{ stats.items_in_storage }}</div>
+    <div class="kpi-sub">
+      <a href="{{ url_for('ewaste.index', status='Stored') }}">E-waste &gt;90d Storage: {{ stats.ewaste_storage_alerts }}</a>
+    </div>
   </div>
 </section>
 
@@ -92,7 +123,7 @@
               <tr>
                 <td>
                   <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
-                    {{ m.asset.asset_name }}
+                    <strong>{{ m.asset.asset_name }}</strong>
                   </a>
                 </td>
                 <td><span class="badge badge-overdue">{{ m.next_maint_date.isoformat() }}</span></td>
@@ -130,7 +161,7 @@
               <tr>
                 <td>
                   <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
-                    {{ m.asset.asset_name }}
+                    <strong>{{ m.asset.asset_name }}</strong>
                   </a>
                 </td>
                 <td><span class="badge badge-upcoming">{{ m.next_maint_date.isoformat() }}</span></td>
@@ -153,7 +184,10 @@
 
 <section class="card">
   <div class="page-header" style="margin-bottom: 0.75rem;">
-    <h2 style="margin: 0;">Open Repairs</h2>
+    <div class="actions-row">
+      <h2 style="margin: 0;">Open Repairs</h2>
+      <span class="badge badge-amber">{{ stats.repair_assets }} In Repair</span>
+    </div>
     <a class="btn btn-sm" href="{{ url_for('maintenance.list_maintenance', status='Open') }}">View All Open</a>
   </div>
   {% if open_repairs %}
@@ -173,7 +207,7 @@
             <tr>
               <td>
                 <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
-                  {{ m.asset.asset_name }}
+                  <strong>{{ m.asset.asset_name }}</strong>
                 </a>
               </td>
               <td>{{ m.asset.department.dept_name if m.asset.department else '—' }}</td>
@@ -197,7 +231,24 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
   (function () {
-    const baseOpts = { responsive: true, maintainAspectRatio: false };
+    Chart.defaults.font.family = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    Chart.defaults.color = "#5A6B62";
+    const baseOpts = {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          labels: {
+            usePointStyle: true,
+            pointStyle: "rectRounded",
+            boxWidth: 8,
+            boxHeight: 8,
+            padding: 12,
+            font: { size: 11, family: "Inter" },
+          },
+        },
+      },
+    };
 
     fetch("{{ url_for('dashboard.api_energy_trend') }}")
       .then((r) => r.json())
@@ -210,22 +261,33 @@
               {
                 label: "Energy (kWh/day)",
                 data: d.kwh,
-                borderColor: "#1f7a4c",
-                backgroundColor: "rgba(31, 122, 76, 0.12)",
-                tension: 0.25,
+                borderColor: "#1F7A4D",
+                backgroundColor: "rgba(31, 122, 77, 0.08)",
+                borderWidth: 2,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                tension: 0.35,
                 fill: true,
               },
               {
                 label: "Carbon (kg CO2/day)",
                 data: d.co2,
-                borderColor: "#b54708",
-                backgroundColor: "rgba(181, 71, 8, 0.08)",
-                tension: 0.25,
-                fill: false,
+                borderColor: "#64748B",
+                backgroundColor: "rgba(100, 116, 139, 0.08)",
+                borderWidth: 2,
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                tension: 0.35,
+                fill: true,
               },
             ],
           },
-          options: baseOpts,
+          options: Object.assign({}, baseOpts, {
+            scales: {
+              x: { grid: { color: "#F1F5F9" }, border: { display: false } },
+              y: { beginAtZero: true, grid: { color: "#F1F5F9" }, border: { display: false } },
+            },
+          }),
         });
       });
 
@@ -233,22 +295,26 @@
       .then((r) => r.json())
       .then((d) => {
         const gradeColors = {
-          A: "#067647",
-          B: "#175cd3",
-          C: "#f79009",
-          D: "#f04438",
-          E: "#b42318",
+          A: "#1F7A4D",
+          B: "#4EA879",
+          C: "#F59E0B",
+          D: "#EA580C",
+          E: "#DC2626",
         };
         const datasets = ["A", "B", "C", "D", "E"].map((g) => ({
           label: "Grade " + g,
           data: d.grades[g] || [],
           backgroundColor: gradeColors[g],
+          borderRadius: 4,
         }));
         new Chart(document.getElementById("greenGradeChart"), {
           type: "bar",
           data: { labels: d.departments, datasets: datasets },
           options: Object.assign({}, baseOpts, {
-            scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } },
+            scales: {
+              x: { stacked: true, grid: { color: "#F1F5F9" }, border: { display: false } },
+              y: { stacked: true, beginAtZero: true, grid: { color: "#F1F5F9" }, border: { display: false } },
+            },
           }),
         });
       });
@@ -263,11 +329,13 @@
             datasets: [
               {
                 data: d.counts,
-                backgroundColor: ["#067647", "#f79009", "#b42318"],
+                backgroundColor: ["#1F7A4D", "#F59E0B", "#DC2626"],
+                borderWidth: 2,
+                borderColor: "#FFFFFF",
               },
             ],
           },
-          options: baseOpts,
+          options: Object.assign({}, baseOpts, { cutout: "62%" }),
         });
       });
 
@@ -282,12 +350,16 @@
               {
                 label: "Assets",
                 data: d.counts,
-                backgroundColor: "#175cd3",
+                backgroundColor: "#1F7A4D",
+                borderRadius: 6,
               },
             ],
           },
           options: Object.assign({}, baseOpts, {
-            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+            scales: {
+              x: { grid: { color: "#F1F5F9" }, border: { display: false } },
+              y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: "#F1F5F9" }, border: { display: false } },
+            },
           }),
         });
       });

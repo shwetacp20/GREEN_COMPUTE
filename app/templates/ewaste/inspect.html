@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Inspect E-waste Asset | Green-Compute{% endblock %}
+{% block page_title %}E-waste Inspection Form{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>E-waste Inspection Form</h1>
-    <p class="subtitle">Submit a non-functional or outdated asset for e-waste inspection (creates a DisposalRecord)</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Submit a non-functional or outdated asset for e-waste inspection (creates a DisposalRecord)</p>
   <a class="btn" href="{{ url_for('ewaste.index') }}">Back to E-waste</a>
 </div>
 

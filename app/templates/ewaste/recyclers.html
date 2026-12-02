@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Recycler Register | Green-Compute{% endblock %}
+{% block page_title %}Recyclers{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Authorized Recycler Register</h1>
-    <p class="subtitle">Only verified recyclers can be selected for e-waste handover</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Authorized recycler register — only verified recyclers can be selected for e-waste handover</p>
   <a class="btn" href="{{ url_for('ewaste.index') }}">Back to E-waste</a>
 </div>
 

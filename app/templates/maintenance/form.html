@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Log Maintenance | Green-Compute{% endblock %}
+{% block page_title %}Log Maintenance{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Log Maintenance</h1>
-    <p class="subtitle">Open work automatically sets the asset status to Repair until completed</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Open work automatically sets the asset status to Repair until completed</p>
   <a class="btn" href="{{ url_for('maintenance.list_maintenance') }}">Back to Log</a>
 </div>
 

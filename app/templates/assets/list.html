@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Assets | Green-Compute{% endblock %}
+{% block page_title %}Assets{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Lab Assets</h1>
-    <p class="subtitle">Browse, search, filter, and manage computing equipment</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Browse, search, filter, and manage computing equipment</p>
   <a class="btn btn-primary" href="{{ url_for('assets.create_asset') }}">+ Register Asset</a>
 </div>
 

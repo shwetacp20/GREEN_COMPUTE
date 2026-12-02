@@ -1,12 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Manual Meter Reading | Green-Compute{% endblock %}
+{% block page_title %}Log Manual Meter Reading{% endblock %}
 
 {% block content %}
 <div class="page-header">
-  <div>
-    <h1>Log Manual Meter Reading</h1>
-    <p class="subtitle">Record a measured smart-plug or power-meter reading (auto-calculates CO<sub>2</sub> at {{ emission_factor }} kg/kWh)</p>
-  </div>
+  <p class="subtitle" style="margin: 0;">Record a measured smart-plug or power-meter reading (auto-calculates CO<sub>2</sub> at {{ emission_factor }} kg/kWh)</p>
   <a class="btn" href="{{ url_for('energy.index') }}">Back to Energy</a>
 </div>
 
