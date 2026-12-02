@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}E-waste Management | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>E-waste Management</h1>
+    <p class="subtitle">Inspection, hazard tagging, storage monitoring (&gt;{{ storage_limit }} days), recycler handover, and disposal</p>
+  </div>
+  <div class="actions-row">
+    <a class="btn" href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>
+    {% if current_user.is_admin %}
+      <a class="btn btn-primary" href="{{ url_for('ewaste.inspect_asset') }}">+ Inspect / Flag Asset</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if overdue_storage %}
+  <div class="flash flash-danger" style="margin-bottom: 1.25rem;">
+    <strong>Storage Duration Alert (&gt;{{ storage_limit }} days):</strong>
+    {{ overdue_storage|length }} e-waste item(s) have exceeded the {{ storage_limit }}-day storage limit:
+    {% for item in overdue_storage %}
+      <a href="{{ url_for('ewaste.detail', disp_id=item.disp_id) }}" style="font-weight: 700; color: inherit; text-decoration: underline;">
+        {{ item.asset.asset_name }} ({{ storage_days_map.get(item.disp_id) }}d)
+      </a>{% if not loop.last %}, {% endif %}
+    {% endfor %}
+  </div>
+{% endif %}
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Identified / Inspected</div>
+    <div class="stat-value">{{ counts.identified_inspected }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Classified</div>
+    <div class="stat-value">{{ counts.classified }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">In Storage</div>
+    <div class="stat-value warn">{{ counts.stored }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Over {{ storage_limit }} Days Stored</div>
+    <div class="stat-value danger">{{ counts.overdue_storage }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Handed to Recycler</div>
+    <div class="stat-value">{{ counts.handed }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Disposed</div>
+    <div class="stat-value">{{ counts.disposed }}</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="actions-row" style="margin-bottom: 1rem;">
+    <a class="btn btn-sm {{ 'btn-primary' if not status_filter else '' }}" href="{{ url_for('ewaste.index') }}">All ({{ counts.total }})</a>
+    {% for s in ['Identified', 'Inspected', 'Classified', 'Stored', 'Handed to recycler', 'Disposed', 'Reallocated', 'Returned to Maintenance'] %}
+      <a class="btn btn-sm {{ 'btn-primary' if status_filter == s else '' }}" href="{{ url_for('ewaste.index', status=s) }}">{{ s }}</a>
+    {% endfor %}
+  </div>
+
+  {% if records %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Department</th>
+            <th>Workflow State</th>
+            <th>Classification</th>
+            <th>Hazard Tag</th>
+            <th>Storage</th>
+            <th>Recycler</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in records %}
+            {% set s_days = storage_days_map.get(r.disp_id) %}
+            <tr>
+              <td>
+                <a href="{{ url_for('ewaste.detail', disp_id=r.disp_id) }}">
+                  <strong>{{ r.asset.asset_name }}</strong>
+                </a>
+                <div style="font-size: 0.8rem; color: var(--text-muted);">{{ r.asset.type }}</div>
+              </td>
+              <td>{{ r.asset.department.dept_name if r.asset.department else '—' }}</td>
+              <td>
+                <span class="badge {{ 'badge-completed' if r.status in ('Disposed', 'Reallocated') else 'badge-open' if r.status in ('Stored', 'Handed to recycler') else 'badge-info' }}">
+                  {{ r.status }}
+                </span>
+              </td>
+              <td>{{ r.classification or '—' }}</td>
+              <td>
+                {% if r.hazard_category and r.hazard_category != 'None' %}
+                  <span class="badge badge-overdue">{{ r.hazard_category }}</span>
+                {% else %}
+                  <span class="badge badge-disposed">None</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if r.storage_location %}
+                  {{ r.storage_location }}
+                  {% if s_days is not none %}
+                    {% if r.status == 'Stored' and s_days > storage_limit %}
+                      <div><span class="badge badge-overdue">{{ s_days }}d (&gt;{{ storage_limit }}d alert)</span></div>
+                    {% else %}
+                      <div style="font-size: 0.8rem; color: var(--text-muted);">{{ s_days }} day(s)</div>
+                    {% endif %}
+                  {% endif %}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>{{ r.recycler_name or '—' }}</td>
+              <td>
+                <div class="actions-row">
+                  <a class="btn btn-sm" href="{{ url_for('ewaste.detail', disp_id=r.disp_id) }}">Manage</a>
+                  {% if r.status == 'Disposed' %}
+                    <a class="btn btn-sm btn-primary" href="{{ url_for('ewaste.certificate_pdf', disp_id=r.disp_id) }}">PDF Cert</a>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No e-waste records found for this filter.</p>
+  {% endif %}
+</section>
+{% endblock %}

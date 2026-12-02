@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Inspect E-waste Asset | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>E-waste Inspection Form</h1>
+    <p class="subtitle">Admin inspection marks a non-functional or outdated asset as E-waste and creates a DisposalRecord</p>
+  </div>
+  <a class="btn" href="{{ url_for('ewaste.index') }}">Back to E-waste</a>
+</div>
+
+<section class="card">
+  {% if assets %}
+    <form method="post">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="asset_id">Asset to Mark as E-waste *</label>
+          {% set current_asset = form_data.get('asset_id', selected_asset_id) %}
+          <select id="asset_id" name="asset_id" required>
+            <option value="">Select active/repair asset...</option>
+            {% for a in assets %}
+              <option value="{{ a.asset_id }}" {% if current_asset == (a.asset_id|string) %}selected{% endif %}>
+                {{ a.asset_name }} ({{ a.department.dept_name if a.department else 'No Dept' }} &ndash; {{ a.status }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="hazard_category">Hazard Tagging *</label>
+          {% set current_hazard = form_data.get('hazard_category', 'None') %}
+          <select id="hazard_category" name="hazard_category" required>
+            {% for h in hazard_categories %}
+              <option value="{{ h }}" {% if current_hazard == h %}selected{% endif %}>{{ h }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="initial_stage">Initial Workflow State</label>
+          {% set current_stage = form_data.get('initial_stage', 'Inspected') %}
+          <select id="initial_stage" name="initial_stage">
+            <option value="Inspected" {% if current_stage == 'Inspected' %}selected{% endif %}>Inspected (complete inspection now)</option>
+            <option value="Identified" {% if current_stage == 'Identified' %}selected{% endif %}>Identified (inspect later)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="hazard-warning-box" class="flash flash-warning" style="display: none; margin-bottom: 1rem;">
+        <strong>Hazardous Item Warning:</strong> <span id="hazard-guidance-text"></span>
+      </div>
+
+      <div class="form-group">
+        <label for="inspection_notes">Inspection Notes / Reason</label>
+        <textarea id="inspection_notes" name="inspection_notes" rows="3" maxlength="250"
+                  placeholder="Describe hardware fault, obsolescence, or physical condition...">{{ form_data.get('inspection_notes', '') }}</textarea>
+      </div>
+
+      <div class="actions-row">
+        <button class="btn btn-primary" type="submit">Mark as E-waste</button>
+        <a class="btn" href="{{ url_for('ewaste.index') }}">Cancel</a>
+      </div>
+    </form>
+  {% else %}
+    <p class="empty-state">All assets are already in E-waste or Disposed status.</p>
+  {% endif %}
+</section>
+
+<script>
+  (function () {
+    const guidance = {
+      "Battery": "Fire & chemical leak risk: store in a cool, dry, fire-resistant cabinet; insulate terminals.",
+      "CRT": "Lead-glass & implosion risk: store upright on padded shelving; never stack or break tubes.",
+      "Circuit Board": "Heavy-metal hazard: pack in sealed anti-static bins away from moisture.",
+      "Mercury-containing": "Toxic mercury vapor risk: store intact in rigid, leak-proof, ventilated containers.",
+      "None": ""
+    };
+    const select = document.getElementById("hazard_category");
+    const box = document.getElementById("hazard-warning-box");
+    const text = document.getElementById("hazard-guidance-text");
+    if (!select || !box) return;
+    function update() {
+      const val = select.value;
+      if (val && val !== "None") {
+        text.textContent = guidance[val] || "Follow hazardous e-waste containment rules.";
+        box.style.display = "block";
+      } else {
+        box.style.display = "none";
+      }
+    }
+    select.addEventListener("change", update);
+    update();
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Sustainability &amp; Operations Dashboard</h1>
+    <p class="subtitle">Asset lifecycle, energy/carbon trends, Green-Grade, and e-waste pipeline as of {{ today.isoformat() }}</p>
+  </div>
+  <div class="actions-row">
+    <a class="btn" href="{{ url_for('reports.monthly_report') }}">Monthly Report</a>
+    <a class="btn" href="{{ url_for('maintenance.log_maintenance') }}">Log Maintenance</a>
+    <a class="btn btn-primary" href="{{ url_for('assets.create_asset') }}">+ Register Asset</a>
+  </div>
+</div>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Total Assets</div>
+    <div class="stat-value">{{ stats.total_assets }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Overdue Maintenance</div>
+    <div class="stat-value danger">{{ stats.overdue_count }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">kg CO<sub>2</sub> This Month</div>
+    <div class="stat-value">{{ stats.co2_this_month }} <span style="font-size: 0.85rem; font-weight: 500;">kg</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Items in Storage</div>
+    <div class="stat-value warn">{{ stats.items_in_storage }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">E-waste &gt;90d Storage</div>
+    <div class="stat-value {{ 'danger' if stats.ewaste_storage_alerts else '' }}">
+      <a href="{{ url_for('ewaste.index', status='Stored') }}" style="color: inherit;">{{ stats.ewaste_storage_alerts }}</a>
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">In Repair</div>
+    <div class="stat-value warn">{{ stats.repair_assets }}</div>
+  </div>
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Energy &amp; Carbon Trend Over Time</h2>
+    <div class="chart-box">
+      <canvas id="energyChart"></canvas>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Green-Grade Distribution by Department</h2>
+    <div class="chart-box">
+      <canvas id="greenGradeChart"></canvas>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Maintenance Health Status</h2>
+    <div class="chart-box">
+      <canvas id="maintenanceChart"></canvas>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>E-waste Pipeline</h2>
+    <div class="chart-box">
+      <canvas id="ewasteChart"></canvas>
+    </div>
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Overdue Maintenance</h2>
+    {% if overdue_maintenance %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Due Date</th>
+              <th>Issue</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in overdue_maintenance %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
+                    {{ m.asset.asset_name }}
+                  </a>
+                </td>
+                <td><span class="badge badge-overdue">{{ m.next_maint_date.isoformat() }}</span></td>
+                <td>{{ m.issue }}</td>
+                <td>
+                  <span class="badge {{ 'badge-open' if m.status == 'Open' else 'badge-completed' }}">
+                    {{ m.status }}
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty-state">No overdue maintenance items.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Upcoming Maintenance (Next 30 Days)</h2>
+    {% if upcoming_maintenance %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Due Date</th>
+              <th>Last Action</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in upcoming_maintenance %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
+                    {{ m.asset.asset_name }}
+                  </a>
+                </td>
+                <td><span class="badge badge-upcoming">{{ m.next_maint_date.isoformat() }}</span></td>
+                <td>{{ m.action_taken or m.issue }}</td>
+                <td>
+                  <span class="badge {{ 'badge-open' if m.status == 'Open' else 'badge-completed' }}">
+                    {{ m.status }}
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty-state">No maintenance due in the next 30 days.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="page-header" style="margin-bottom: 0.75rem;">
+    <h2 style="margin: 0;">Open Repairs</h2>
+    <a class="btn btn-sm" href="{{ url_for('maintenance.list_maintenance', status='Open') }}">View All Open</a>
+  </div>
+  {% if open_repairs %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Department</th>
+            <th>Reported</th>
+            <th>Issue</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in open_repairs %}
+            <tr>
+              <td>
+                <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
+                  {{ m.asset.asset_name }}
+                </a>
+              </td>
+              <td>{{ m.asset.department.dept_name if m.asset.department else '—' }}</td>
+              <td>{{ m.maint_date.isoformat() if m.maint_date else '—' }}</td>
+              <td>{{ m.issue }}</td>
+              <td>
+                <form method="post" action="{{ url_for('maintenance.complete_maintenance', maint_id=m.maint_id) }}">
+                  <button class="btn btn-sm btn-primary" type="submit">Mark Completed</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No assets currently in open repair.</p>
+  {% endif %}
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  (function () {
+    const baseOpts = { responsive: true, maintainAspectRatio: false };
+
+    fetch("{{ url_for('dashboard.api_energy_trend') }}")
+      .then((r) => r.json())
+      .then((d) => {
+        new Chart(document.getElementById("energyChart"), {
+          type: "line",
+          data: {
+            labels: d.dates,
+            datasets: [
+              {
+                label: "Energy (kWh/day)",
+                data: d.kwh,
+                borderColor: "#1f7a4c",
+                backgroundColor: "rgba(31, 122, 76, 0.12)",
+                tension: 0.25,
+                fill: true,
+              },
+              {
+                label: "Carbon (kg CO2/day)",
+                data: d.co2,
+                borderColor: "#b54708",
+                backgroundColor: "rgba(181, 71, 8, 0.08)",
+                tension: 0.25,
+                fill: false,
+              },
+            ],
+          },
+          options: baseOpts,
+        });
+      });
+
+    fetch("{{ url_for('dashboard.api_green_grade_distribution') }}")
+      .then((r) => r.json())
+      .then((d) => {
+        const gradeColors = {
+          A: "#067647",
+          B: "#175cd3",
+          C: "#f79009",
+          D: "#f04438",
+          E: "#b42318",
+        };
+        const datasets = ["A", "B", "C", "D", "E"].map((g) => ({
+          label: "Grade " + g,
+          data: d.grades[g] || [],
+          backgroundColor: gradeColors[g],
+        }));
+        new Chart(document.getElementById("greenGradeChart"), {
+          type: "bar",
+          data: { labels: d.departments, datasets: datasets },
+          options: Object.assign({}, baseOpts, {
+            scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } },
+          }),
+        });
+      });
+
+    fetch("{{ url_for('dashboard.api_maintenance_status') }}")
+      .then((r) => r.json())
+      .then((d) => {
+        new Chart(document.getElementById("maintenanceChart"), {
+          type: "doughnut",
+          data: {
+            labels: d.labels,
+            datasets: [
+              {
+                data: d.counts,
+                backgroundColor: ["#067647", "#f79009", "#b42318"],
+              },
+            ],
+          },
+          options: baseOpts,
+        });
+      });
+
+    fetch("{{ url_for('dashboard.api_ewaste_pipeline') }}")
+      .then((r) => r.json())
+      .then((d) => {
+        new Chart(document.getElementById("ewasteChart"), {
+          type: "bar",
+          data: {
+            labels: d.states,
+            datasets: [
+              {
+                label: "Assets",
+                data: d.counts,
+                backgroundColor: "#175cd3",
+              },
+            ],
+          },
+          options: Object.assign({}, baseOpts, {
+            scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+          }),
+        });
+      });
+  })();
+</script>
+{% endblock %}

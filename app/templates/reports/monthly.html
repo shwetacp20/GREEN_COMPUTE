@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}Monthly Sustainability Report ({{ month_label }}) | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Monthly Sustainability Report &mdash; {{ month_label }}</h1>
+    <p class="subtitle">
+      Period: {{ start_date.isoformat() }} to {{ end_date.isoformat() }} &middot; Generated {{ today.isoformat() }}
+    </p>
+  </div>
+  <div class="actions-row no-print">
+    <form method="get" action="{{ url_for('reports.monthly_report') }}" class="actions-row">
+      <input name="month" type="month" value="{{ month_value }}" aria-label="Select reporting month" style="width: auto;">
+      <button class="btn btn-sm" type="submit">Load Month</button>
+    </form>
+    <button class="btn btn-primary" type="button" onclick="window.print()">Print / Save PDF</button>
+    <a class="btn" href="{{ url_for('reports.index') }}">Back to Exports</a>
+  </div>
+</div>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Tracked Assets</div>
+    <div class="stat-value">{{ summary.total_assets }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Monthly Energy</div>
+    <div class="stat-value">{{ summary.kwh }} <span style="font-size: 0.85rem; font-weight: 500;">kWh</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Monthly Carbon</div>
+    <div class="stat-value">{{ summary.co2 }} <span style="font-size: 0.85rem; font-weight: 500;">kg CO<sub>2</sub></span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Maintenance Logged</div>
+    <div class="stat-value">{{ summary.maint_logged }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Items in Storage</div>
+    <div class="stat-value warn">{{ summary.stored_count }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Disposed This Month</div>
+    <div class="stat-value">{{ summary.disposed_month_count }}</div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Department Sustainability &amp; Green-Grade Summary</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Department</th>
+          <th>Total Assets</th>
+          <th>Active Assets</th>
+          <th>Avg Green-Grade</th>
+          <th>Monthly Energy (kWh)</th>
+          <th>Monthly Carbon (kg CO<sub>2</sub>)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in dept_summary %}
+          <tr>
+            <td><strong>{{ d.name }}</strong></td>
+            <td>{{ d.asset_count }}</td>
+            <td>{{ d.active_count }}</td>
+            <td>{{ d.avg_green_score }} / 100</td>
+            <td>{{ d.kwh }}</td>
+            <td>{{ d.co2 }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Maintenance &amp; Lifecycle Summary</h2>
+    <div class="meta-list">
+      <div class="meta-item">
+        <span>Records Logged in {{ month_label }}</span>
+        <strong>{{ summary.maint_logged }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Currently Open Repairs</span>
+        <strong>{{ summary.open_repairs }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Overdue Scheduled Maintenance</span>
+        <strong>{{ summary.overdue_maint }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Assets Reused / Reallocated</span>
+        <strong>{{ summary.reused_count }}</strong>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>E-waste &amp; Compliance Summary</h2>
+    <div class="meta-list">
+      <div class="meta-item">
+        <span>Items Currently Stored</span>
+        <strong>{{ summary.stored_count }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Stored &gt;{{ storage_limit }} Days (Alert)</span>
+        <strong>{{ summary.overdue_storage_count }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Disposed in {{ month_label }}</span>
+        <strong>{{ summary.disposed_month_count }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Energy Readings Recorded</span>
+        <strong>{{ summary.energy_entries }}</strong>
+      </div>
+    </div>
+  </section>
+</div>
+
+{% if disposed_in_month %}
+  <section class="card">
+    <h2>Disposals Completed in {{ month_label }}</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Hazard</th>
+            <th>Verified Recycler</th>
+            <th>Method</th>
+            <th>Disposal Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in disposed_in_month %}
+            <tr>
+              <td>{{ r.asset.asset_name }}</td>
+              <td>{{ r.hazard_category or 'None' }}</td>
+              <td>{{ r.recycler_name or '—' }}</td>
+              <td>{{ r.method or '—' }}</td>
+              <td>{{ r.disposal_date.isoformat() if r.disposal_date else '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
+
+<section class="card">
+  <h2>Methodology &amp; Assumptions</h2>
+  <p class="subtitle" style="margin: 0;">
+    Unless overwritten by a manual meter reading, daily energy consumption is estimated from nameplate wattage and
+    daily usage hours, and carbon emissions are calculated using the India CEA grid emission factor of
+    {{ emission_factor }} kg CO<sub>2</sub>/kWh. Green-Grade combines energy efficiency (40%), lifespan utilization (30%),
+    maintenance burden (20%), and circularity retention (10%).
+  </p>
+</section>
+{% endblock %}

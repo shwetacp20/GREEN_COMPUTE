@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Energy & Carbon | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Energy Monitoring &amp; Carbon Estimate</h1>
+    <p class="subtitle">
+      Estimated from rated power and usage hours (India CEA grid factor: {{ stats.emission_factor }} kg CO<sub>2</sub>/kWh) unless entered from a meter
+    </p>
+  </div>
+  <div class="actions-row">
+    <form method="post" action="{{ url_for('energy.generate_daily') }}">
+      <button class="btn btn-primary" type="submit">Record Today's Estimates</button>
+    </form>
+    <a class="btn" href="{{ url_for('energy.manual_entry') }}">+ Manual Meter Reading</a>
+  </div>
+</div>
+
+<section class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Last 30 Days Energy</div>
+    <div class="stat-value">{{ stats.kwh_30d }} <span style="font-size: 0.9rem; font-weight: 500;">kWh</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Last 30 Days Carbon</div>
+    <div class="stat-value">{{ stats.co2_30d }} <span style="font-size: 0.9rem; font-weight: 500;">kg CO<sub>2</sub></span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Today Recorded</div>
+    <div class="stat-value">{{ stats.today_kwh }} <span style="font-size: 0.9rem; font-weight: 500;">kWh ({{ stats.today_count }} assets)</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Est. Daily Fleet Baseline</div>
+    <div class="stat-value">{{ stats.est_daily_kwh }} <span style="font-size: 0.9rem; font-weight: 500;">kWh / {{ stats.est_daily_co2 }} kg</span></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">History Span</div>
+    <div class="stat-value">{{ stats.recorded_days }} <span style="font-size: 0.9rem; font-weight: 500;">days</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="page-header" style="margin-bottom: 0.9rem;">
+    <h2 style="margin: 0;">Recent Energy Records</h2>
+    <form method="get" action="{{ url_for('energy.index') }}" class="actions-row">
+      <select name="asset_id" aria-label="Filter by asset" style="width: auto; min-width: 220px;">
+        <option value="">All Assets</option>
+        {% for a in assets %}
+          <option value="{{ a.asset_id }}" {% if selected_asset_id == (a.asset_id|string) %}selected{% endif %}>
+            {{ a.asset_name }}
+          </option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-sm btn-primary" type="submit">Filter</button>
+      {% if selected_asset_id %}
+        <a class="btn btn-sm" href="{{ url_for('energy.index') }}">Reset</a>
+      {% endif %}
+    </form>
+  </div>
+
+  {% if recent_records %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Asset</th>
+            <th>Department</th>
+            <th>Power (kWh)</th>
+            <th>Carbon (kg CO<sub>2</sub>)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in recent_records %}
+            <tr>
+              <td>{{ r.date.isoformat() if r.date else '—' }}</td>
+              <td>
+                <a href="{{ url_for('assets.detail_asset', asset_id=r.asset_id) }}">
+                  <strong>{{ r.asset.asset_name }}</strong>
+                </a>
+              </td>
+              <td>{{ r.asset.department.dept_name if r.asset.department else '—' }}</td>
+              <td>{{ '%.3f'|format(r.power_consumption or 0) }}</td>
+              <td>{{ '%.3f'|format(r.carbon_emission or 0) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No energy records found yet. Click "Record Today's Estimates" or seed history.</p>
+  {% endif %}
+</section>
+{% endblock %}

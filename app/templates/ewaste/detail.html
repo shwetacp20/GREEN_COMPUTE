@@ -1,0 +1,294 @@
+{% extends "base.html" %}
+{% block title %}E-waste: {{ record.asset.asset_name }} | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>E-waste Record: {{ record.asset.asset_name }}</h1>
+    <p class="subtitle">
+      Disposal #{{ record.disp_id }} &middot; Asset Status: {{ record.asset.status }} &middot;
+      Workflow State: <strong>{{ record.status }}</strong>
+    </p>
+  </div>
+  <div class="actions-row">
+    <a class="btn" href="{{ url_for('ewaste.index') }}">All E-waste</a>
+    <a class="btn" href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">Asset Detail</a>
+    {% if record.status == 'Disposed' %}
+      <a class="btn btn-primary" href="{{ url_for('ewaste.certificate_pdf', disp_id=record.disp_id) }}">Download PDF Certificate</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if is_hazardous %}
+  <div class="flash flash-danger" style="margin-bottom: 1.25rem;">
+    <strong>Hazardous E-waste Warning ({{ record.hazard_category }}):</strong> {{ hazard_guidance }}
+  </div>
+{% endif %}
+
+{% if storage_overdue %}
+  <div class="flash flash-warning" style="margin-bottom: 1.25rem;">
+    <strong>Storage Duration Alert:</strong> This item has been stored for <strong>{{ storage_days }} days</strong>
+    (exceeds {{ storage_limit }}-day institutional limit). Schedule verified recycler handover promptly.
+  </div>
+{% endif %}
+
+{% set stages = ['Identified', 'Inspected', 'Classified', 'Stored', 'Handed to recycler', 'Disposed'] %}
+{% set current_idx = stages.index(record.status) if record.status in stages else 2 %}
+<section class="card">
+  <h2>E-waste Workflow Progress</h2>
+  <div class="timeline">
+    {% for s in stages %}
+      {% set idx = loop.index0 %}
+      {% set state_cls = 'current' if s == record.status else ('done' if idx < current_idx else 'pending') %}
+      <div class="timeline-step {{ state_cls }}">
+        <div class="timeline-title">{{ s }}</div>
+        <div class="timeline-detail">
+          {% if s == 'Classified' and record.classification %}{{ record.classification }}
+          {% elif s == 'Stored' and record.storage_location %}{{ record.storage_location }}
+          {% elif s == 'Handed to recycler' and record.recycler_name %}{{ record.recycler_name }}
+          {% elif s == 'Disposed' and record.disposal_date %}{{ record.disposal_date.isoformat() }}
+          {% else %}Step {{ loop.index }}{% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Record Summary</h2>
+  <div class="meta-list">
+    <div class="meta-item">
+      <span>Asset</span>
+      <strong>{{ record.asset.asset_name }} ({{ record.asset.type }})</strong>
+    </div>
+    <div class="meta-item">
+      <span>Department</span>
+      <strong>{{ record.asset.department.dept_name if record.asset.department else '—' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Classification</span>
+      <strong>{{ record.classification or 'Pending' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Hazard Category</span>
+      <strong>{{ record.hazard_category or 'None' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Storage</span>
+      <strong>
+        {{ record.storage_location or '—' }}
+        {% if storage_days is not none %}({{ storage_days }} days){% endif %}
+      </strong>
+    </div>
+    <div class="meta-item">
+      <span>Recycler</span>
+      <strong>{{ record.recycler_name or '—' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Disposal Method</span>
+      <strong>{{ record.method or '—' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Disposal Date</span>
+      <strong>{{ record.disposal_date.isoformat() if record.disposal_date else '—' }}</strong>
+    </div>
+  </div>
+  {% if record.inspection_notes %}
+    <div style="margin-top: 1rem;">
+      <div style="font-size: 0.8rem; color: var(--text-muted);">Inspection Notes</div>
+      <p style="margin: 0.25rem 0 0;">{{ record.inspection_notes }}</p>
+    </div>
+  {% endif %}
+</section>
+
+{% if record.status == 'Identified' %}
+  <section class="card">
+    <h2>Next Step: Complete Inspection</h2>
+    {% if current_user.is_admin %}
+      <form method="post" action="{{ url_for('ewaste.mark_inspected', disp_id=record.disp_id) }}">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="hazard_category">Hazard Category</label>
+            <select id="hazard_category" name="hazard_category">
+              {% for h in hazard_categories %}
+                <option value="{{ h }}" {% if record.hazard_category == h %}selected{% endif %}>{{ h }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="inspection_notes">Inspection Notes</label>
+            <input id="inspection_notes" name="inspection_notes" type="text" value="{{ record.inspection_notes or '' }}">
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Mark Inspected</button>
+      </form>
+    {% else %}
+      <p class="empty-state">Only an Admin can sign off inspection.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+{% if record.status == 'Inspected' %}
+  <section class="card">
+    <h2>Next Step: Classify E-waste Item</h2>
+    <form method="post" action="{{ url_for('ewaste.classify', disp_id=record.disp_id) }}">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="classification">Classification *</label>
+          <select id="classification" name="classification" required>
+            {% for c in classifications %}
+              <option value="{{ c }}" {% if record.classification == c %}selected{% endif %}>{{ c }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="hazard_category">Hazard Category</label>
+          <select id="hazard_category" name="hazard_category">
+            {% for h in hazard_categories %}
+              <option value="{{ h }}" {% if record.hazard_category == h %}selected{% endif %}>{{ h }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <button class="btn btn-primary" type="submit">Save Classification</button>
+    </form>
+  </section>
+{% endif %}
+
+{% if record.status == 'Classified' %}
+  <div class="grid-2">
+    {% if record.classification == 'Reusable' %}
+      <section class="card">
+        <h2>Reuse Path: Reallocate to Another Lab</h2>
+        <p class="subtitle" style="margin-bottom: 1rem;">Returns asset status to Active and updates its department.</p>
+        <form method="post" action="{{ url_for('ewaste.reallocate', disp_id=record.disp_id) }}">
+          <div class="form-group">
+            <label for="dept_id">Target Department *</label>
+            <select id="dept_id" name="dept_id" required>
+              <option value="">Select department...</option>
+              {% for d in departments %}
+                <option value="{{ d.dept_id }}">{{ d.dept_name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <button class="btn btn-primary" type="submit">Reallocate &amp; Return to Active</button>
+        </form>
+      </section>
+    {% endif %}
+
+    {% if record.classification == 'Repairable' %}
+      <section class="card">
+        <h2>Repair Path: Send Back to Maintenance</h2>
+        <p class="subtitle" style="margin-bottom: 1rem;">Creates an open maintenance ticket and sets asset status to Repair.</p>
+        <form method="post" action="{{ url_for('ewaste.send_to_maintenance', disp_id=record.disp_id) }}">
+          <div class="form-group">
+            <label for="issue">Maintenance Issue</label>
+            <input id="issue" name="issue" type="text" placeholder="Describe required repair...">
+          </div>
+          <button class="btn btn-primary" type="submit">Send to Maintenance</button>
+        </form>
+      </section>
+    {% endif %}
+
+    <section class="card">
+      <h2>Next Step: Move to E-waste Storage</h2>
+      <form method="post" action="{{ url_for('ewaste.move_to_storage', disp_id=record.disp_id) }}">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="storage_location">Storage Location *</label>
+            <input id="storage_location" name="storage_location" type="text" required placeholder="e.g. Bay B - Fireproof Cabinet">
+          </div>
+          <div class="form-group">
+            <label for="storage_start">Storage Start Date</label>
+            <input id="storage_start" name="storage_start" type="date" value="{{ today.isoformat() }}">
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Store Item</button>
+      </form>
+    </section>
+  </div>
+{% endif %}
+
+{% if record.status == 'Stored' %}
+  <section class="card">
+    <h2>Next Step: Hand Over to Verified Recycler</h2>
+    {% if verified_recyclers %}
+      <form method="post" action="{{ url_for('ewaste.handover', disp_id=record.disp_id) }}">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="recycler_id">Verified Recycler *</label>
+            <select id="recycler_id" name="recycler_id" required>
+              <option value="">Select verified recycler...</option>
+              {% for rec in verified_recyclers %}
+                <option value="{{ rec.recycler_id }}">{{ rec.name }} ({{ rec.auth_number }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="method">Disposal / Recycling Method</label>
+            <input id="method" name="method" type="text" value="Certified Recycling">
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Hand Over to Recycler</button>
+      </form>
+    {% else %}
+      <p class="empty-state">No verified recyclers registered. Add or verify one in the <a href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+{% if record.status == 'Handed to recycler' %}
+  <section class="card">
+    <h2>Final Step: Confirm Disposal (Admin Approval)</h2>
+    {% if current_user.is_admin %}
+      <form method="post" action="{{ url_for('ewaste.confirm_disposal', disp_id=record.disp_id) }}">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="disposal_date">Disposal Date</label>
+            <input id="disposal_date" name="disposal_date" type="date" value="{{ today.isoformat() }}">
+          </div>
+          <div class="form-group">
+            <label for="method">Method</label>
+            <input id="method" name="method" type="text" value="{{ record.method or 'Certified Recycling' }}">
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Approve &amp; Mark Disposed</button>
+      </form>
+    {% else %}
+      <p class="empty-state">Only an Admin can approve final disposal.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+<section class="card">
+  <h2>State Change Log</h2>
+  {% if record.logs %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Timestamp (UTC)</th>
+            <th>From</th>
+            <th>To</th>
+            <th>Note</th>
+            <th>By</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in record.logs %}
+            <tr>
+              <td>{{ log.changed_at.strftime('%Y-%m-%d %H:%M:%S') if log.changed_at else '—' }}</td>
+              <td>{{ log.from_state or '—' }}</td>
+              <td><strong>{{ log.to_state }}</strong></td>
+              <td>{{ log.note or '—' }}</td>
+              <td>{{ log.changed_by or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No state transitions recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

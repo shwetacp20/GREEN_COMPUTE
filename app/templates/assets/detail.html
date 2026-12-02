@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}{{ asset.asset_name }} | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ asset.asset_name }}</h1>
+    <p class="subtitle">
+      Asset #{{ asset.asset_id }} &middot; {{ asset.type or 'Hardware' }} &middot;
+      {{ asset.department.dept_name if asset.department else 'Unassigned Department' }}
+    </p>
+  </div>
+  <div class="actions-row">
+    <a class="btn" href="{{ url_for('assets.list_assets') }}">All Assets</a>
+    <a class="btn" href="{{ url_for('assets.edit_asset', asset_id=asset.asset_id) }}">Edit</a>
+    <a class="btn btn-primary" href="{{ url_for('maintenance.log_maintenance', asset_id=asset.asset_id) }}">Log Maintenance</a>
+    {% if asset.disposal %}
+      <a class="btn" href="{{ url_for('ewaste.detail', disp_id=asset.disposal.disp_id) }}">E-waste Record</a>
+    {% elif current_user.is_admin and asset.status in ('Active', 'Repair') %}
+      <a class="btn" href="{{ url_for('ewaste.inspect_asset', asset_id=asset.asset_id) }}">Flag E-waste</a>
+    {% endif %}
+    {% if current_user.is_admin %}
+      <form method="post" action="{{ url_for('assets.delete_asset', asset_id=asset.asset_id) }}" onsubmit="return confirm('Delete {{ asset.asset_name }}?');">
+        <button class="btn btn-danger" type="submit">Delete</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<section class="card">
+  <h2>Lifecycle Timeline</h2>
+  <div class="timeline">
+    {% for step in lifecycle %}
+      <div class="timeline-step {{ step.state }}">
+        <div class="timeline-title">{{ step.label }}</div>
+        <div class="timeline-detail">{{ step.detail }}</div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Asset Specifications &amp; Profile</h2>
+  <div class="meta-list">
+    <div class="meta-item">
+      <span>Status</span>
+      <span class="badge badge-{{ asset.status|lower|replace('-', '') }}">{{ asset.status }}</span>
+    </div>
+    <div class="meta-item">
+      <span>Department</span>
+      <strong>{{ asset.department.dept_name if asset.department else '—' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Purchase Date</span>
+      <strong>{{ asset.purchase_date.isoformat() if asset.purchase_date else '—' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Expected Lifespan</span>
+      <strong>{{ asset.expected_life_years }} years</strong>
+    </div>
+    <div class="meta-item">
+      <span>Rated Power</span>
+      <strong>{{ asset.rated_watts }} W</strong>
+    </div>
+    <div class="meta-item">
+      <span>Daily Usage</span>
+      <strong>{{ asset.daily_hours }} hrs/day</strong>
+    </div>
+  </div>
+  <div style="margin-top: 1rem;">
+    <div style="font-size: 0.8rem; color: var(--text-muted);">Specifications</div>
+    <p style="margin: 0.25rem 0 0;">{{ asset.specifications or 'No specifications recorded.' }}</p>
+  </div>
+</section>
+
+<section class="card">
+  <div class="page-header" style="margin-bottom: 0.75rem;">
+    <div>
+      <h2 style="margin: 0;">Green-Grade &amp; Energy Profile</h2>
+      <p class="subtitle">
+        Avg {{ green_report.avg_daily_kwh }} kWh/day vs Dept Avg {{ green_report.dept_avg_kwh }} kWh/day
+        &middot; Rated Est. {{ est_kwh }} kWh/day ({{ est_co2 }} kg CO<sub>2</sub>/day)
+      </p>
+    </div>
+    <div class="actions-row">
+      <span class="badge {{ health_badge.css_class }}" title="Rule-based health check">
+        Health: {{ health_badge.label }}
+      </span>
+      <span class="badge grade-{{ green_report.grade }}" style="font-size: 0.95rem; padding: 0.3rem 0.75rem;">
+        Grade {{ green_report.grade }} &mdash; {{ green_report.score }}/100
+      </span>
+      <a class="btn btn-sm" href="{{ url_for('energy.manual_entry', asset_id=asset.asset_id) }}">+ Log Meter Reading</a>
+    </div>
+  </div>
+  <div class="meta-list">
+    <div class="meta-item">
+      <span>Energy Efficiency (40)</span>
+      <strong>{{ green_report.energy }} / 40</strong>
+    </div>
+    <div class="meta-item">
+      <span>Lifespan Use (30)</span>
+      <strong>{{ green_report.life }} / 30</strong>
+    </div>
+    <div class="meta-item">
+      <span>Maintenance Burden (20)</span>
+      <strong>{{ green_report.maint }} / 20</strong>
+    </div>
+    <div class="meta-item">
+      <span>Circularity (10)</span>
+      <strong>{{ green_report.circ }} / 10</strong>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="page-header" style="margin-bottom: 0.75rem;">
+    <h2 style="margin: 0;">Maintenance History</h2>
+    <a class="btn btn-sm btn-primary" href="{{ url_for('maintenance.log_maintenance', asset_id=asset.asset_id) }}">+ Add Log</a>
+  </div>
+
+  {% if maintenance_logs %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Issue</th>
+            <th>Action Taken</th>
+            <th>Next Due</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in maintenance_logs %}
+            <tr>
+              <td>{{ m.maint_date.isoformat() if m.maint_date else '—' }}</td>
+              <td>{{ m.issue }}</td>
+              <td>{{ m.action_taken or '—' }}</td>
+              <td>
+                {% if m.next_maint_date %}
+                  {% if m.next_maint_date < today and asset.status != 'Disposed' %}
+                    <span class="badge badge-overdue">{{ m.next_maint_date.isoformat() }} (Overdue)</span>
+                  {% else %}
+                    {{ m.next_maint_date.isoformat() }}
+                  {% endif %}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge {{ 'badge-open' if m.status == 'Open' else 'badge-completed' }}">
+                  {{ m.status }}
+                </span>
+              </td>
+              <td>
+                {% if m.status == 'Open' %}
+                  <form method="post" action="{{ url_for('maintenance.complete_maintenance', maint_id=m.maint_id) }}">
+                    <button class="btn btn-sm btn-primary" type="submit">Complete</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No maintenance records logged for this asset yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

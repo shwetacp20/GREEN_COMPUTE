@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Log Maintenance | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Log Maintenance</h1>
+    <p class="subtitle">Open work automatically sets the asset status to Repair until completed</p>
+  </div>
+  <a class="btn" href="{{ url_for('maintenance.list_maintenance') }}">Back to Log</a>
+</div>
+
+<section class="card">
+  <form method="post">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="asset_id">Asset *</label>
+        {% set current_asset = form_data.get('asset_id', selected_asset_id) %}
+        <select id="asset_id" name="asset_id" required>
+          <option value="">Select asset...</option>
+          {% for a in assets %}
+            <option value="{{ a.asset_id }}" {% if current_asset == (a.asset_id|string) %}selected{% endif %}>
+              {{ a.asset_name }} ({{ a.department.dept_name if a.department else 'No Dept' }} &ndash; {{ a.status }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="maint_date">Maintenance Date</label>
+        <input id="maint_date" name="maint_date" type="date"
+               value="{{ form_data.get('maint_date', today) }}">
+      </div>
+
+      <div class="form-group">
+        <label for="next_maint_date">Next Due Date</label>
+        <input id="next_maint_date" name="next_maint_date" type="date"
+               value="{{ form_data.get('next_maint_date', '') }}">
+      </div>
+
+      <div class="form-group">
+        <label for="status">Work Status</label>
+        {% set work_status = form_data.get('status', 'Open') %}
+        <select id="status" name="status">
+          <option value="Open" {% if work_status == 'Open' %}selected{% endif %}>Open (sets asset to Repair)</option>
+          <option value="Completed" {% if work_status == 'Completed' %}selected{% endif %}>Completed</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="issue">Issue / Service Reason *</label>
+      <input id="issue" name="issue" type="text" required maxlength="200"
+             value="{{ form_data.get('issue', '') }}"
+             placeholder="e.g. Overheating CPU fan / scheduled preventive dust cleaning">
+    </div>
+
+    <div class="form-group">
+      <label for="action_taken">Action Taken</label>
+      <textarea id="action_taken" name="action_taken" rows="3" maxlength="200"
+                placeholder="Describe diagnostics, parts replaced, or pending repair steps...">{{ form_data.get('action_taken', '') }}</textarea>
+    </div>
+
+    <div class="actions-row">
+      <button class="btn btn-primary" type="submit">Save Maintenance Record</button>
+      <a class="btn" href="{{ url_for('maintenance.list_maintenance') }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

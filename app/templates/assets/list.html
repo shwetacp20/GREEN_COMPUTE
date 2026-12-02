@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Assets | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Lab Assets</h1>
+    <p class="subtitle">Browse, search, filter, and manage computing equipment</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('assets.create_asset') }}">+ Register Asset</a>
+</div>
+
+<section class="card">
+  <form method="get" action="{{ url_for('assets.list_assets') }}" class="filter-bar">
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="q">Search</label>
+      <input id="q" name="q" type="text" value="{{ filters.q }}" placeholder="Asset name or specifications...">
+    </div>
+
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="dept_id">Department</label>
+      <select id="dept_id" name="dept_id">
+        <option value="">All Departments</option>
+        {% for d in departments %}
+          <option value="{{ d.dept_id }}" {% if filters.dept_id == (d.dept_id|string) %}selected{% endif %}>
+            {{ d.dept_name }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="type">Type</label>
+      <select id="type" name="type">
+        <option value="">All Types</option>
+        {% for t in asset_types %}
+          <option value="{{ t }}" {% if filters.type == t %}selected{% endif %}>{{ t }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="">All Statuses</option>
+        {% for s in statuses %}
+          <option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="actions-row">
+      <button class="btn btn-primary" type="submit">Filter</button>
+      <a class="btn" href="{{ url_for('assets.list_assets') }}">Reset</a>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  {% if assets %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Asset Name</th>
+            <th>Type</th>
+            <th>Department</th>
+            <th>Rated Power</th>
+            <th>Green-Grade</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in assets %}
+            {% set gg = green_grades.get(a.asset_id) %}
+            <tr>
+              <td>#{{ a.asset_id }}</td>
+              <td>
+                <a href="{{ url_for('assets.detail_asset', asset_id=a.asset_id) }}">
+                  <strong>{{ a.asset_name }}</strong>
+                </a>
+              </td>
+              <td>{{ a.type or '—' }}</td>
+              <td>{{ a.department.dept_name if a.department else '—' }}</td>
+              <td>{{ a.rated_watts|round(0)|int }} W &middot; {{ a.daily_hours }} h/day</td>
+              <td>
+                {% if gg %}
+                  <span class="badge grade-{{ gg.grade }}">{{ gg.grade }} ({{ gg.score }})</span>
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge badge-{{ a.status|lower|replace('-', '') }}">{{ a.status }}</span>
+              </td>
+              <td>
+                <div class="actions-row">
+                  <a class="btn btn-sm" href="{{ url_for('assets.detail_asset', asset_id=a.asset_id) }}">View</a>
+                  <a class="btn btn-sm" href="{{ url_for('assets.edit_asset', asset_id=a.asset_id) }}">Edit</a>
+                  <a class="btn btn-sm" href="{{ url_for('maintenance.log_maintenance', asset_id=a.asset_id) }}">Maintain</a>
+                  {% if current_user.is_admin %}
+                    <form method="post" action="{{ url_for('assets.delete_asset', asset_id=a.asset_id) }}" onsubmit="return confirm('Delete {{ a.asset_name }}?');">
+                      <button class="btn btn-sm btn-danger" type="submit">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No assets match the current filters.</p>
+  {% endif %}
+</section>
+{% endblock %}

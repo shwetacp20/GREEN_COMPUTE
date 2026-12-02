@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Green-Compute{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="navbar">
+    <a class="brand" href="{{ url_for('dashboard.index') if current_user.is_authenticated else url_for('auth.login') }}">
+      Green-Compute
+    </a>
+
+    {% if current_user.is_authenticated %}
+      <nav class="nav-links">
+        <a href="{{ url_for('dashboard.index') }}" class="{% if request.blueprint == 'dashboard' %}active{% endif %}">Dashboard</a>
+        <a href="{{ url_for('assets.list_assets') }}" class="{% if request.blueprint == 'assets' %}active{% endif %}">Assets</a>
+        <a href="{{ url_for('maintenance.list_maintenance') }}" class="{% if request.blueprint == 'maintenance' %}active{% endif %}">Maintenance</a>
+        <a href="{{ url_for('energy.index') }}" class="{% if request.blueprint == 'energy' %}active{% endif %}">Energy</a>
+        <a href="{{ url_for('ewaste.index') }}" class="{% if request.blueprint == 'ewaste' %}active{% endif %}">E-waste</a>
+        <a href="{{ url_for('reports.index') }}" class="{% if request.blueprint == 'reports' %}active{% endif %}">Reports</a>
+      </nav>
+      <div class="nav-user">
+        <span>{{ current_user.name }}</span>
+        <span class="badge {{ 'badge-admin' if current_user.is_admin else 'badge-staff' }}">
+          {{ current_user.role }}
+        </span>
+        <a class="btn btn-sm" href="{{ url_for('auth.logout') }}">Sign out</a>
+      </div>
+    {% else %}
+      <nav class="nav-links">
+        <a href="{{ url_for('auth.login') }}">Sign in</a>
+        <a href="{{ url_for('auth.register') }}">Register</a>
+      </nav>
+    {% endif %}
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-list">
+          {% for category, message in messages %}
+            <div class="flash flash-{{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

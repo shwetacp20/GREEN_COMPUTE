@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Recycler Register | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Authorized Recycler Register</h1>
+    <p class="subtitle">Only verified recyclers can be selected for e-waste handover</p>
+  </div>
+  <a class="btn" href="{{ url_for('ewaste.index') }}">Back to E-waste</a>
+</div>
+
+{% if current_user.is_admin %}
+  <section class="card">
+    <h2>Register New Recycler</h2>
+    <form method="post" action="{{ url_for('ewaste.recyclers') }}">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="name">Recycler Name *</label>
+          <input id="name" name="name" type="text" required placeholder="e.g. EcoCycle India Pvt Ltd">
+        </div>
+        <div class="form-group">
+          <label for="auth_number">Authorisation Number *</label>
+          <input id="auth_number" name="auth_number" type="text" required placeholder="e.g. CPCB-EW-2026-104">
+        </div>
+        <div class="form-group">
+          <label for="contact_info">Contact Info</label>
+          <input id="contact_info" name="contact_info" type="text" placeholder="Email / phone / city">
+        </div>
+      </div>
+      <div class="form-group" style="flex-direction: row; align-items: center; gap: 0.5rem;">
+        <input id="verified" name="verified" type="checkbox" style="width: auto;">
+        <label for="verified" style="margin: 0; font-weight: 500;">Verified &amp; Authorized for Handover</label>
+      </div>
+      <button class="btn btn-primary" type="submit">Add Recycler</button>
+    </form>
+  </section>
+{% endif %}
+
+<section class="card">
+  <h2>Registered Recyclers</h2>
+  {% if recyclers %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Authorisation Number</th>
+            <th>Contact</th>
+            <th>Status</th>
+            {% if current_user.is_admin %}
+              <th>Action</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in recyclers %}
+            <tr>
+              <td><strong>{{ r.name }}</strong></td>
+              <td><code>{{ r.auth_number }}</code></td>
+              <td>{{ r.contact_info or '—' }}</td>
+              <td>
+                {% if r.verified %}
+                  <span class="badge badge-active">Verified</span>
+                {% else %}
+                  <span class="badge badge-overdue">Unverified</span>
+                {% endif %}
+              </td>
+              {% if current_user.is_admin %}
+                <td>
+                  <form method="post" action="{{ url_for('ewaste.toggle_recycler_verified', recycler_id=r.recycler_id) }}">
+                    <button class="btn btn-sm" type="submit">
+                      {{ 'Mark Unverified' if r.verified else 'Verify' }}
+                    </button>
+                  </form>
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No recyclers registered yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

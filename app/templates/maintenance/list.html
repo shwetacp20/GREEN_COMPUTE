@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Maintenance Log | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Maintenance Log</h1>
+    <p class="subtitle">Track repairs, preventive servicing, and upcoming due dates</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('maintenance.log_maintenance') }}">+ Log Maintenance</a>
+</div>
+
+<section class="card">
+  <div class="actions-row" style="margin-bottom: 1rem;">
+    <a class="btn btn-sm {{ 'btn-primary' if not status_filter else '' }}" href="{{ url_for('maintenance.list_maintenance') }}">All</a>
+    <a class="btn btn-sm {{ 'btn-primary' if status_filter == 'Open' else '' }}" href="{{ url_for('maintenance.list_maintenance', status='Open') }}">Open Repairs</a>
+    <a class="btn btn-sm {{ 'btn-primary' if status_filter == 'Completed' else '' }}" href="{{ url_for('maintenance.list_maintenance', status='Completed') }}">Completed</a>
+    <a class="btn btn-sm {{ 'btn-primary' if status_filter == 'overdue' else '' }}" href="{{ url_for('maintenance.list_maintenance', status='overdue') }}">Overdue Due Date</a>
+  </div>
+
+  {% if records %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Asset</th>
+            <th>Asset Status</th>
+            <th>Issue</th>
+            <th>Action Taken</th>
+            <th>Next Due Date</th>
+            <th>Work Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in records %}
+            <tr>
+              <td>{{ m.maint_date.isoformat() if m.maint_date else '—' }}</td>
+              <td>
+                <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
+                  <strong>{{ m.asset.asset_name }}</strong>
+                </a>
+              </td>
+              <td>
+                <span class="badge badge-{{ m.asset.status|lower|replace('-', '') }}">{{ m.asset.status }}</span>
+              </td>
+              <td>{{ m.issue }}</td>
+              <td>{{ m.action_taken or '—' }}</td>
+              <td>
+                {% if m.next_maint_date %}
+                  {% if m.next_maint_date < today and m.asset.status != 'Disposed' %}
+                    <span class="badge badge-overdue">{{ m.next_maint_date.isoformat() }}</span>
+                  {% else %}
+                    {{ m.next_maint_date.isoformat() }}
+                  {% endif %}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge {{ 'badge-open' if m.status == 'Open' else 'badge-completed' }}">
+                  {{ m.status }}
+                </span>
+              </td>
+              <td>
+                {% if m.status == 'Open' %}
+                  <form method="post" action="{{ url_for('maintenance.complete_maintenance', maint_id=m.maint_id) }}">
+                    <button class="btn btn-sm btn-primary" type="submit">Mark Completed</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No maintenance records found.</p>
+  {% endif %}
+</section>
+{% endblock %}
