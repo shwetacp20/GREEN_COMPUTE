@@ -196,21 +196,14 @@ def _sample_assets(today):
 
 
 def seed_data():
-    """Populate default users, 3 departments, 15 sample assets, and maintenance logs."""
+    """Populate 3 departments, 15 sample assets, maintenance, energy, and e-waste logs.
+
+    User accounts are never created with hard-coded passwords; run `flask create-admin`
+    to create the initial admin account and manage lab assistants via /users.
+    """
     today = date.today()
 
-    # 1. Default users (Admin and LabStaff)
-    default_users = [
-        ("Lab Admin", "admin@greencompute.local", "admin123", "Admin"),
-        ("Lab Staff", "staff@greencompute.local", "staff123", "LabStaff"),
-    ]
-    for name, email, password, role in default_users:
-        if not User.query.filter_by(email=email).first():
-            user = User(name=name, email=email, role=role)
-            user.set_password(password)
-            db.session.add(user)
-
-    # 2. Departments (3)
+    # 1. Departments (3)
     dept_map = {}
     for dept_name in DEPARTMENTS:
         dept = Department.query.filter_by(dept_name=dept_name).first()
@@ -414,6 +407,7 @@ if __name__ == "__main__":
             f"{Maintenance.query.count()} maintenance records, "
             f"{EnergyRecord.query.count()} energy records, "
             f"{Recycler.query.count()} recyclers, "
-            f"{DisposalRecord.query.count()} disposal records, "
-            f"{User.query.count()} users."
+            f"{DisposalRecord.query.count()} disposal records."
         )
+        if User.query.count() == 0:
+            print("No users exist yet. Run `flask create-admin` to create the first admin.")

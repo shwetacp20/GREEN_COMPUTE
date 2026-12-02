@@ -1,42 +1,8 @@
 from datetime import date, timedelta
 
-import pytest
-
-from app import create_app
 from app.models import Asset, Department, DisposalRecord, Maintenance, Recycler, db
 from app.services.predictor import predict
-from seed import seed_data
-
-
-class TestConfig:
-    TESTING = True
-    SECRET_KEY = "test-secret"
-    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
-
-
-@pytest.fixture()
-def app():
-    app = create_app(TestConfig)
-    with app.app_context():
-        db.create_all()
-        seed_data()
-        yield app
-        db.session.remove()
-        db.drop_all()
-
-
-@pytest.fixture()
-def client(app):
-    return app.test_client()
-
-
-def login_as(client, email, password):
-    return client.post(
-        "/auth/login",
-        data={"email": email, "password": password},
-        follow_redirects=True,
-    )
+from tests.conftest import login_as
 
 
 def test_rule_based_predictor_placeholder():
@@ -55,7 +21,7 @@ def test_rule_based_predictor_placeholder():
 
 
 def test_asset_detail_shows_health_prediction_badge(app, client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
     with app.app_context():
         asset = Asset.query.filter_by(asset_name="CS-WS-01").first()
         aid = asset.asset_id
@@ -67,15 +33,16 @@ def test_asset_detail_shows_health_prediction_badge(app, client):
 
 def test_role_guards_for_ewaste_inspection_disposal_and_recyclers(app, client):
     with app.app_context():
-        asset = Asset.query.filter_by(asset_name="CS-PC-03").first()
-        aid = asset.asset_id
         stored_disp = DisposalRecord.query.filter_by(status="Stored").first()
+        disposed_disp = DisposalRecord.query.filter_by(status="Disposed").first()
         disp_id = stored_disp.disp_id
+        disposed_id = disposed_disp.disp_id
 
-    login_as(client, "staff@greencompute.local", "staff123")
-    assert client.get("/ewaste/inspect").status_code == 403
-    assert client.post("/ewaste/inspect", data={"asset_id": str(aid)}).status_code == 403
+    # lab_assistant CAN open e-waste inspection, but CANNOT approve disposal, access recyclers, or download certificate
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
+    assert client.get("/ewaste/inspect").status_code == 200
     assert client.post(f"/ewaste/{disp_id}/dispose").status_code == 403
+    assert client.get("/ewaste/recyclers").status_code == 403
     assert (
         client.post(
             "/ewaste/recyclers",
@@ -83,10 +50,11 @@ def test_role_guards_for_ewaste_inspection_disposal_and_recyclers(app, client):
         ).status_code
         == 403
     )
+    assert client.get(f"/ewaste/{disposed_id}/certificate.pdf").status_code == 403
 
 
 def test_full_ewaste_lifecycle_from_active_to_disposed_and_pdf_certificate(app, client):
-    login_as(client, "admin@greencompute.local", "admin123")
+    login_as(client, "admin@greencompute.local", "TestAdminPass1!")
 
     with app.app_context():
         asset = Asset.query.filter_by(asset_name="CS-PC-03").first()
@@ -187,7 +155,7 @@ def test_full_ewaste_lifecycle_from_active_to_disposed_and_pdf_certificate(app, 
 
 
 def test_storage_alert_over_90_days_shown_on_ewaste_and_dashboard(client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
     ewaste_resp = client.get("/ewaste")
     assert ewaste_resp.status_code == 200
     assert b"Storage Duration Alert" in ewaste_resp.data
@@ -199,7 +167,7 @@ def test_storage_alert_over_90_days_shown_on_ewaste_and_dashboard(client):
 
 
 def test_reuse_path_reallocates_department_and_restores_active(app, client):
-    login_as(client, "admin@greencompute.local", "admin123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     with app.app_context():
         asset = Asset.query.filter_by(asset_name="CS-MON-04").first()
@@ -233,7 +201,7 @@ def test_reuse_path_reallocates_department_and_restores_active(app, client):
 
 
 def test_repairable_path_creates_maintenance_and_sets_repair(app, client):
-    login_as(client, "admin@greencompute.local", "admin123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     with app.app_context():
         asset = Asset.query.filter_by(asset_name="ELX-PC-01").first()

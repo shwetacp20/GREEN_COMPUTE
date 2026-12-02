@@ -6,18 +6,27 @@ from werkzeug.security import check_password_hash, generate_password_hash
 db = SQLAlchemy()
 
 
+VALID_ROLES = ("admin", "lab_assistant")
+
+
 class User(UserMixin, db.Model):
-    """Application user with role-based access (Admin or LabStaff)."""
+    """Application user with role-based access ('admin' or 'lab_assistant')."""
 
     user_id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False)
     password_hash = db.Column(db.String(256), nullable=False)
-    role = db.Column(db.String(20), nullable=False, default="LabStaff")  # Admin or LabStaff
+    role = db.Column(db.String(20), nullable=False, default="lab_assistant")
+    active = db.Column(db.Boolean, nullable=False, default=True)
 
     def get_id(self):
         """Return the string identifier expected by Flask-Login."""
         return str(self.user_id)
+
+    @property
+    def is_active(self):
+        """Return True only when the user account is active."""
+        return bool(self.active)
 
     def set_password(self, password):
         """Hash and store the user's password."""
@@ -29,8 +38,8 @@ class User(UserMixin, db.Model):
 
     @property
     def is_admin(self):
-        """Return True if the user has the Admin role."""
-        return self.role == "Admin"
+        """Return True if the user has the admin role."""
+        return self.role == "admin"
 
 
 class Department(db.Model):
@@ -54,6 +63,11 @@ class Asset(db.Model):
     daily_hours = db.Column(db.Float, default=6)
     status = db.Column(db.String(20), default="Active")  # Active/Repair/E-waste/Disposed
     dept_id = db.Column(db.Integer, db.ForeignKey("department.dept_id"))
+    created_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
+    updated_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
+
+    creator = db.relationship("User", foreign_keys=[created_by])
+    updater = db.relationship("User", foreign_keys=[updated_by])
 
     maintenance = db.relationship(
         "Maintenance", backref="asset", cascade="all, delete-orphan"
@@ -76,6 +90,11 @@ class Maintenance(db.Model):
     action_taken = db.Column(db.String(200))
     next_maint_date = db.Column(db.Date)
     status = db.Column(db.String(20), nullable=False, default="Open")  # Open or Completed
+    created_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
+    updated_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
+
+    creator = db.relationship("User", foreign_keys=[created_by])
+    updater = db.relationship("User", foreign_keys=[updated_by])
 
 
 class EnergyRecord(db.Model):
@@ -116,6 +135,11 @@ class DisposalRecord(db.Model):
     recycler_name = db.Column(db.String(100))
     recycler_verified = db.Column(db.Boolean, default=False)
     status = db.Column(db.String(30), default="Identified")
+    created_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
+    updated_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
+
+    creator = db.relationship("User", foreign_keys=[created_by])
+    updater = db.relationship("User", foreign_keys=[updated_by])
 
     logs = db.relationship(
         "DisposalLog",

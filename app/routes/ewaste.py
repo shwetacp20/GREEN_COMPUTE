@@ -15,7 +15,7 @@ from ..services.ewaste_service import (
     is_storage_overdue,
     log_state_change,
 )
-from .auth import admin_required
+from .auth import role_required
 
 bp = Blueprint("ewaste", __name__, url_prefix="/ewaste")
 
@@ -62,9 +62,8 @@ def index():
 
 @bp.route("/inspect", methods=["GET", "POST"])
 @login_required
-@admin_required
 def inspect_asset():
-    """Admin inspection form: mark an asset non-functional/outdated as E-waste."""
+    """Submit an asset for e-waste inspection (admin or lab_assistant)."""
     eligible_assets = (
         Asset.query.filter(Asset.status.in_(["Active", "Repair"]))
         .order_by(Asset.asset_name)
@@ -110,6 +109,7 @@ def inspect_asset():
 
         prev_status = asset.status
         asset.status = "E-waste"
+        asset.updated_by = current_user.user_id
 
         if asset.disposal:
             record = asset.disposal
@@ -123,12 +123,17 @@ def inspect_asset():
             record.recycler_id = None
             record.recycler_name = None
             record.recycler_verified = False
+            if record.created_by is None:
+                record.created_by = current_user.user_id
+            record.updated_by = current_user.user_id
         else:
             record = DisposalRecord(
                 asset_id=asset.asset_id,
                 hazard_category=hazard,
                 inspection_notes=notes,
                 status=prev_status,
+                created_by=current_user.user_id,
+                updated_by=current_user.user_id,
             )
             db.session.add(record)
             db.session.flush()
@@ -194,7 +199,6 @@ def detail(disp_id):
 
 @bp.route("/<int:disp_id>/mark-inspected", methods=["POST"])
 @login_required
-@admin_required
 def mark_inspected(disp_id):
     """Complete inspection on an Identified e-waste item."""
     record = db.get_or_404(DisposalRecord, disp_id)
@@ -208,6 +212,7 @@ def mark_inspected(disp_id):
     record.hazard_category = hazard
     if notes:
         record.inspection_notes = notes
+    record.updated_by = current_user.user_id
     log_state_change(
         record,
         "Inspected",
@@ -236,6 +241,7 @@ def classify(disp_id):
 
     record.classification = classification
     record.hazard_category = hazard
+    record.updated_by = current_user.user_id
     log_state_change(
         record,
         "Classified",
@@ -270,6 +276,8 @@ def reallocate(disp_id):
     old_dept = asset.department.dept_name if asset.department else "Unassigned"
     asset.dept_id = dept.dept_id
     asset.status = "Active"
+    asset.updated_by = current_user.user_id
+    record.updated_by = current_user.user_id
     log_state_change(
         record,
         "Reallocated",
@@ -298,6 +306,8 @@ def send_to_maintenance(disp_id):
     )
     asset = record.asset
     asset.status = "Repair"
+    asset.updated_by = current_user.user_id
+    record.updated_by = current_user.user_id
     db.session.add(
         Maintenance(
             asset_id=asset.asset_id,
@@ -305,6 +315,8 @@ def send_to_maintenance(disp_id):
             issue=issue[:200],
             action_taken="Sent from e-waste inspection",
             status="Open",
+            created_by=current_user.user_id,
+            updated_by=current_user.user_id,
         )
     )
     log_state_change(
@@ -340,6 +352,7 @@ def move_to_storage(disp_id):
 
     record.storage_location = location
     record.storage_start = storage_start
+    record.updated_by = current_user.user_id
     log_state_change(
         record,
         "Stored",
@@ -375,6 +388,7 @@ def handover(disp_id):
     record.recycler_name = recycler.name
     record.recycler_verified = True
     record.method = method
+    record.updated_by = current_user.user_id
     log_state_change(
         record,
         "Handed to recycler",
@@ -388,7 +402,7 @@ def handover(disp_id):
 
 @bp.route("/<int:disp_id>/dispose", methods=["POST"])
 @login_required
-@admin_required
+@role_required("admin")
 def confirm_disposal(disp_id):
     """Admin-only final approval marking the item and asset as Disposed."""
     record = db.get_or_404(DisposalRecord, disp_id)
@@ -409,7 +423,9 @@ def confirm_disposal(disp_id):
 
     record.disposal_date = disposal_date
     record.method = method
+    record.updated_by = current_user.user_id
     record.asset.status = "Disposed"
+    record.asset.updated_by = current_user.user_id
     log_state_change(
         record,
         "Disposed",
@@ -423,6 +439,7 @@ def confirm_disposal(disp_id):
 
 @bp.route("/<int:disp_id>/certificate.pdf")
 @login_required
+@role_required("admin")
 def certificate_pdf(disp_id):
     """Download a ReportLab PDF disposal certificate for a disposed asset."""
     record = db.get_or_404(DisposalRecord, disp_id)
@@ -442,12 +459,10 @@ def certificate_pdf(disp_id):
 
 @bp.route("/recyclers", methods=["GET", "POST"])
 @login_required
+@role_required("admin")
 def recyclers():
     """List authorized recyclers and allow Admins to register new recyclers."""
     if request.method == "POST":
-        if not current_user.is_admin:
-            return render_template("errors/403.html"), 403
-
         name = request.form.get("name", "").strip()
         auth_number = request.form.get("auth_number", "").strip()
         contact_info = request.form.get("contact_info", "").strip()
@@ -478,7 +493,7 @@ def recyclers():
 
 @bp.route("/recyclers/<int:recycler_id>/toggle-verify", methods=["POST"])
 @login_required
-@admin_required
+@role_required("admin")
 def toggle_recycler_verified(recycler_id):
     """Admin-only toggle for a recycler's verified status."""
     recycler = db.get_or_404(Recycler, recycler_id)

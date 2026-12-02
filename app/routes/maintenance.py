@@ -1,23 +1,27 @@
 from datetime import date
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from ..models import Asset, Maintenance, db
 
 bp = Blueprint("maintenance", __name__, url_prefix="/maintenance")
 
 
-def _sync_asset_repair_status(asset):
+def _sync_asset_repair_status(asset, user_id=None):
     """Set asset status to Repair while open work exists, or Active once resolved."""
     has_open = (
         Maintenance.query.filter_by(asset_id=asset.asset_id, status="Open").first()
         is not None
     )
     if has_open:
+        if asset.status != "Repair" and user_id is not None:
+            asset.updated_by = user_id
         asset.status = "Repair"
     elif asset.status == "Repair":
         asset.status = "Active"
+        if user_id is not None:
+            asset.updated_by = user_id
 
 
 @bp.route("", strict_slashes=False)
@@ -113,10 +117,12 @@ def log_maintenance():
             action_taken=action_taken,
             next_maint_date=next_maint_date,
             status=work_status,
+            created_by=current_user.user_id,
+            updated_by=current_user.user_id,
         )
         db.session.add(record)
         db.session.flush()
-        _sync_asset_repair_status(asset)
+        _sync_asset_repair_status(asset, user_id=current_user.user_id)
         db.session.commit()
 
         flash(f"Maintenance logged for '{asset.asset_name}'.", "success")
@@ -131,6 +137,18 @@ def log_maintenance():
     )
 
 
+@bp.route("/<int:maint_id>")
+@login_required
+def detail_maintenance(maint_id):
+    """Display full maintenance record details including audit trail."""
+    record = db.get_or_404(Maintenance, maint_id)
+    return render_template(
+        "maintenance/detail.html",
+        record=record,
+        today=date.today(),
+    )
+
+
 @bp.route("/<int:maint_id>/complete", methods=["POST"])
 @login_required
 def complete_maintenance(maint_id):
@@ -140,7 +158,8 @@ def complete_maintenance(maint_id):
     if action:
         record.action_taken = action
     record.status = "Completed"
-    _sync_asset_repair_status(record.asset)
+    record.updated_by = current_user.user_id
+    _sync_asset_repair_status(record.asset, user_id=current_user.user_id)
     db.session.commit()
 
     flash(f"Maintenance #{record.maint_id} marked as Completed.", "success")

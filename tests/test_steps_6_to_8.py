@@ -1,41 +1,8 @@
 from datetime import date, timedelta
 
-import pytest
-
-from app import create_app
 from app.models import Asset, Department, Maintenance, User, db
 from seed import seed_data
-
-
-class TestConfig:
-    TESTING = True
-    SECRET_KEY = "test-secret"
-    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
-
-
-@pytest.fixture()
-def app():
-    app = create_app(TestConfig)
-    with app.app_context():
-        db.create_all()
-        seed_data()
-        yield app
-        db.session.remove()
-        db.drop_all()
-
-
-@pytest.fixture()
-def client(app):
-    return app.test_client()
-
-
-def login_as(client, email, password):
-    return client.post(
-        "/auth/login",
-        data={"email": email, "password": password},
-        follow_redirects=True,
-    )
+from tests.conftest import login_as
 
 
 def test_unauthenticated_assets_redirects_to_login(client):
@@ -48,8 +15,8 @@ def test_seed_creates_3_departments_and_15_assets(app):
     with app.app_context():
         assert Department.query.count() == 3
         assert Asset.query.count() == 15
-        assert User.query.filter_by(role="Admin").count() == 1
-        assert User.query.filter_by(role="LabStaff").count() == 1
+        assert User.query.filter_by(role="admin").count() == 1
+        assert User.query.filter_by(role="lab_assistant").count() == 1
         # Verify idempotency
         seed_data()
         assert Department.query.count() == 3
@@ -61,17 +28,17 @@ def test_role_guard_only_admin_can_delete_asset(app, client):
         asset = Asset.query.first()
         asset_id = asset.asset_id
 
-    # LabStaff cannot delete
-    login_as(client, "staff@greencompute.local", "staff123")
+    # lab_assistant cannot delete
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
     resp = client.post(f"/assets/{asset_id}/delete")
     assert resp.status_code == 403
 
     with app.app_context():
         assert db.session.get(Asset, asset_id) is not None
 
-    # Admin can delete
+    # admin can delete
     client.get("/auth/logout")
-    login_as(client, "admin@greencompute.local", "admin123")
+    login_as(client, "admin@greencompute.local", "TestAdminPass1!")
     resp = client.post(f"/assets/{asset_id}/delete", follow_redirects=True)
     assert resp.status_code == 200
 
@@ -80,7 +47,7 @@ def test_role_guard_only_admin_can_delete_asset(app, client):
 
 
 def test_asset_crud_filters_and_lifecycle_detail(app, client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     with app.app_context():
         dept = Department.query.filter_by(dept_name="Computer Science Lab").first()
@@ -139,7 +106,7 @@ def test_asset_crud_filters_and_lifecycle_detail(app, client):
 
 
 def test_maintenance_open_sets_repair_and_complete_restores_active(app, client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     with app.app_context():
         asset = Asset.query.filter_by(asset_name="CS-WS-01").first()
@@ -182,7 +149,7 @@ def test_maintenance_open_sets_repair_and_complete_restores_active(app, client):
 
 
 def test_dashboard_shows_overdue_and_upcoming_maintenance(client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
     resp = client.get("/dashboard")
     assert resp.status_code == 200
     assert b"Overdue Maintenance" in resp.data

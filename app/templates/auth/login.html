@@ -8,8 +8,22 @@
 
   <form method="post" action="{{ url_for('auth.login', next=next) }}" style="margin-top: 1rem;">
     <div class="form-group">
+      <label>Login as</label>
+      <div class="role-tabs" role="radiogroup" aria-label="Login as">
+        <label class="role-tab">
+          <input type="radio" name="role" value="admin" {% if selected_role == 'admin' %}checked{% endif %}>
+          <span>Admin</span>
+        </label>
+        <label class="role-tab">
+          <input type="radio" name="role" value="lab_assistant" {% if selected_role != 'admin' %}checked{% endif %}>
+          <span>Lab Assistant</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="form-group">
       <label for="email">Email</label>
-      <input id="email" name="email" type="email" required autofocus placeholder="you@greencompute.local">
+      <input id="email" name="email" type="email" required autofocus value="{{ email or '' }}" placeholder="you@example.com">
     </div>
 
     <div class="form-group">
@@ -26,7 +40,7 @@
   </form>
 
   <p class="subtitle" style="margin-top: 1rem;">
-    Need a LabStaff account? <a href="{{ url_for('auth.register') }}">Register here</a>.
+    Accounts are managed by an administrator. Contact your lab admin for access.
   </p>
 </div>
 {% endblock %}

@@ -3,6 +3,7 @@ from flask_login import LoginManager
 from flask_migrate import Migrate
 
 from config import Config
+from .cli import create_admin_command
 from .models import User, db
 
 migrate = Migrate()
@@ -30,7 +31,17 @@ def create_app(config_class=Config):
     login_manager.login_message = "Please sign in to access this page."
     login_manager.login_message_category = "warning"
 
-    from .routes import assets, auth, dashboard, energy, ewaste, maintenance, reports
+    from .routes import (
+        assets,
+        auth,
+        dashboard,
+        departments,
+        energy,
+        ewaste,
+        maintenance,
+        reports,
+        users,
+    )
 
     for bp in (
         auth.bp,
@@ -40,8 +51,12 @@ def create_app(config_class=Config):
         ewaste.bp,
         dashboard.bp,
         reports.bp,
+        users.bp,
+        departments.bp,
     ):
         app.register_blueprint(bp)
+
+    app.cli.add_command(create_admin_command)
 
     @app.errorhandler(403)
     def forbidden(_error):

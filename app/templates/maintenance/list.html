@@ -30,13 +30,18 @@
             <th>Action Taken</th>
             <th>Next Due Date</th>
             <th>Work Status</th>
+            <th>Updated By</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           {% for m in records %}
             <tr>
-              <td>{{ m.maint_date.isoformat() if m.maint_date else '—' }}</td>
+              <td>
+                <a href="{{ url_for('maintenance.detail_maintenance', maint_id=m.maint_id) }}">
+                  {{ m.maint_date.isoformat() if m.maint_date else '—' }}
+                </a>
+              </td>
               <td>
                 <a href="{{ url_for('assets.detail_asset', asset_id=m.asset_id) }}">
                   <strong>{{ m.asset.asset_name }}</strong>
@@ -63,12 +68,16 @@
                   {{ m.status }}
                 </span>
               </td>
+              <td>{{ m.updater.name if m.updater else (m.creator.name if m.creator else 'System / Seed') }}</td>
               <td>
-                {% if m.status == 'Open' %}
-                  <form method="post" action="{{ url_for('maintenance.complete_maintenance', maint_id=m.maint_id) }}">
-                    <button class="btn btn-sm btn-primary" type="submit">Mark Completed</button>
-                  </form>
-                {% endif %}
+                <div class="actions-row">
+                  <a class="btn btn-sm" href="{{ url_for('maintenance.detail_maintenance', maint_id=m.maint_id) }}">View</a>
+                  {% if m.status == 'Open' %}
+                    <form method="post" action="{{ url_for('maintenance.complete_maintenance', maint_id=m.maint_id) }}">
+                      <button class="btn btn-sm btn-primary" type="submit">Mark Completed</button>
+                    </form>
+                  {% endif %}
+                </div>
               </td>
             </tr>
           {% endfor %}

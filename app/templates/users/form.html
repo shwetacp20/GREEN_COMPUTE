@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% set is_edit = user is not none %}
+{% block title %}{{ 'Edit User' if is_edit else 'Add Lab Assistant' }} | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ 'Edit Account: ' + user.name if is_edit else 'Add Lab Assistant' }}</h1>
+    <p class="subtitle">Assign role (admin or lab_assistant) and account details</p>
+  </div>
+  <a class="btn" href="{{ url_for('users.index') }}">Back to Users</a>
+</div>
+
+<section class="card">
+  <form method="post">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="name">Full Name *</label>
+        <input id="name" name="name" type="text" required
+               value="{{ form_data.get('name', user.name if is_edit else '') }}">
+      </div>
+
+      <div class="form-group">
+        <label for="email">Email *</label>
+        <input id="email" name="email" type="email" required
+               value="{{ form_data.get('email', user.email if is_edit else '') }}">
+      </div>
+
+      <div class="form-group">
+        <label for="role">Role *</label>
+        {% set current_role = form_data.get('role', user.role if is_edit else 'lab_assistant') %}
+        <select id="role" name="role" required>
+          {% for r in roles %}
+            <option value="{{ r }}" {% if current_role == r %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    {% if not is_edit %}
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="password">Password *</label>
+          <input id="password" name="password" type="password" minlength="6" required>
+        </div>
+
+        <div class="form-group">
+          <label for="confirm_password">Confirm Password *</label>
+          <input id="confirm_password" name="confirm_password" type="password" minlength="6" required>
+        </div>
+      </div>
+    {% endif %}
+
+    <div class="actions-row">
+      <button class="btn btn-primary" type="submit">{{ 'Save Changes' if is_edit else 'Create Account' }}</button>
+      <a class="btn" href="{{ url_for('users.index') }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

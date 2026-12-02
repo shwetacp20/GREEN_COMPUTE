@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Edit Department | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Rename Department</h1>
+    <p class="subtitle">Current name: {{ department.dept_name }}</p>
+  </div>
+  <a class="btn" href="{{ url_for('departments.index') }}">Back to Departments</a>
+</div>
+
+<section class="card auth-box" style="margin-top: 1rem;">
+  <form method="post">
+    <div class="form-group">
+      <label for="dept_name">Department Name *</label>
+      <input id="dept_name" name="dept_name" type="text" required maxlength="80" value="{{ department.dept_name }}">
+    </div>
+    <div class="actions-row">
+      <button class="btn btn-primary" type="submit">Save</button>
+      <a class="btn" href="{{ url_for('departments.index') }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

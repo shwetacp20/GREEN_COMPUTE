@@ -1,9 +1,7 @@
 from datetime import date, timedelta
 
-import pytest
 from sqlalchemy import func
 
-from app import create_app
 from app.models import Asset, EnergyRecord, db
 from app.services.energy_calc import (
     EMISSION_FACTOR,
@@ -13,37 +11,7 @@ from app.services.energy_calc import (
 )
 from app.services.greengrade import grade, green_score
 from seed import seed_data
-
-
-class TestConfig:
-    TESTING = True
-    SECRET_KEY = "test-secret"
-    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
-
-
-@pytest.fixture()
-def app():
-    app = create_app(TestConfig)
-    with app.app_context():
-        db.create_all()
-        seed_data()
-        yield app
-        db.session.remove()
-        db.drop_all()
-
-
-@pytest.fixture()
-def client(app):
-    return app.test_client()
-
-
-def login_as(client, email, password):
-    return client.post(
-        "/auth/login",
-        data={"email": email, "password": password},
-        follow_redirects=True,
-    )
+from tests.conftest import login_as
 
 
 # --- Step 9 unit tests ---
@@ -139,7 +107,7 @@ def test_seed_creates_90_days_of_energy_records_idempotently(app):
 
 
 def test_generate_daily_records_is_idempotent_and_manual_entry_updates(app, client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     with app.app_context():
         # Future date has no seeded records yet

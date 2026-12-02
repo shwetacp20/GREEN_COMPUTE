@@ -1,14 +1,14 @@
 from datetime import date
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
-from flask_login import login_required
+from flask_login import current_user, login_required
 from sqlalchemy import or_
 
 from ..models import Asset, Department, Maintenance, db
 from ..services.energy_calc import daily_energy
 from ..services.greengrade import get_asset_green_metrics, get_green_metrics_map
 from ..services.predictor import get_asset_health_badge
-from .auth import admin_required
+from .auth import role_required
 
 bp = Blueprint("assets", __name__, url_prefix="/assets")
 
@@ -226,6 +226,8 @@ def create_asset():
                 statuses=ASSET_STATUSES,
                 today=date.today().isoformat(),
             )
+        asset.created_by = current_user.user_id
+        asset.updated_by = current_user.user_id
         db.session.add(asset)
         db.session.commit()
         flash(f"Asset '{asset.asset_name}' registered.", "success")
@@ -290,6 +292,7 @@ def edit_asset(asset_id):
                 statuses=ASSET_STATUSES,
                 today=date.today().isoformat(),
             )
+        updated.updated_by = current_user.user_id
         db.session.commit()
         flash(f"Asset '{updated.asset_name}' updated.", "success")
         return redirect(url_for("assets.detail_asset", asset_id=asset.asset_id))
@@ -307,7 +310,7 @@ def edit_asset(asset_id):
 
 @bp.route("/<int:asset_id>/delete", methods=["POST"])
 @login_required
-@admin_required
+@role_required("admin")
 def delete_asset(asset_id):
     """Delete an asset (Admin only)."""
     asset = db.get_or_404(Asset, asset_id)

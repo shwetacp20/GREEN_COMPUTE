@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Departments | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Manage Departments</h1>
+    <p class="subtitle">Admin-only lab and department configuration</p>
+  </div>
+</div>
+
+<section class="card">
+  <h2>Add Department</h2>
+  <form method="post" action="{{ url_for('departments.index') }}" class="actions-row" style="align-items: flex-end;">
+    <div class="form-group" style="margin-bottom: 0; min-width: 260px; flex: 1;">
+      <label for="dept_name">Department Name *</label>
+      <input id="dept_name" name="dept_name" type="text" required maxlength="80" placeholder="e.g. AI & Robotics Lab">
+    </div>
+    <button class="btn btn-primary" type="submit">Add Department</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Existing Departments</h2>
+  {% if departments %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Department Name</th>
+            <th>Assigned Assets</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in departments %}
+            {% set count = asset_counts.get(d.dept_id, 0) %}
+            <tr>
+              <td>#{{ d.dept_id }}</td>
+              <td><strong>{{ d.dept_name }}</strong></td>
+              <td>{{ count }}</td>
+              <td>
+                <div class="actions-row">
+                  <a class="btn btn-sm" href="{{ url_for('departments.edit_department', dept_id=d.dept_id) }}">Rename</a>
+                  {% if count == 0 %}
+                    <form method="post" action="{{ url_for('departments.delete_department', dept_id=d.dept_id) }}" onsubmit="return confirm('Delete {{ d.dept_name }}?');">
+                      <button class="btn btn-sm btn-danger" type="submit">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No departments created yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

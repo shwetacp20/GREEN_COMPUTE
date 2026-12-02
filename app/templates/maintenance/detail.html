@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Maintenance #{{ record.maint_id }} | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Maintenance Record #{{ record.maint_id }}</h1>
+    <p class="subtitle">
+      Asset: <a href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">{{ record.asset.asset_name }}</a>
+    </p>
+  </div>
+  <div class="actions-row">
+    <a class="btn" href="{{ url_for('maintenance.list_maintenance') }}">All Maintenance</a>
+    <a class="btn" href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">Asset Detail</a>
+  </div>
+</div>
+
+<section class="card">
+  <h2>Service Details &amp; Audit Trail</h2>
+  <div class="meta-list">
+    <div class="meta-item">
+      <span>Status</span>
+      <span class="badge {{ 'badge-open' if record.status == 'Open' else 'badge-completed' }}">{{ record.status }}</span>
+    </div>
+    <div class="meta-item">
+      <span>Maintenance Date</span>
+      <strong>{{ record.maint_date.isoformat() if record.maint_date else '—' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Next Due Date</span>
+      <strong>
+        {% if record.next_maint_date %}
+          {% if record.next_maint_date < today and record.asset.status != 'Disposed' %}
+            <span class="badge badge-overdue">{{ record.next_maint_date.isoformat() }} (Overdue)</span>
+          {% else %}
+            {{ record.next_maint_date.isoformat() }}
+          {% endif %}
+        {% else %}
+          —
+        {% endif %}
+      </strong>
+    </div>
+    <div class="meta-item">
+      <span>Created By</span>
+      <strong>{{ record.creator.name if record.creator else 'System / Seed' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Last Updated By</span>
+      <strong>{{ record.updater.name if record.updater else 'System / Seed' }}</strong>
+    </div>
+  </div>
+
+  <div style="margin-top: 1rem;">
+    <div style="font-size: 0.8rem; color: var(--text-muted);">Issue</div>
+    <p style="margin: 0.25rem 0 0.75rem;">{{ record.issue or '—' }}</p>
+    <div style="font-size: 0.8rem; color: var(--text-muted);">Action Taken</div>
+    <p style="margin: 0.25rem 0 0;">{{ record.action_taken or '—' }}</p>
+  </div>
+
+  {% if record.status == 'Open' %}
+    <form method="post" action="{{ url_for('maintenance.complete_maintenance', maint_id=record.maint_id) }}" style="margin-top: 1rem;">
+      <button class="btn btn-primary" type="submit">Mark Completed</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

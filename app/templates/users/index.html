@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Manage Lab Assistants | Green-Compute{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Manage Lab Assistants &amp; Users</h1>
+    <p class="subtitle">Add, edit, deactivate/reactivate accounts, and reset passwords</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('users.create_user') }}">+ Add Lab Assistant</a>
+</div>
+
+<section class="card">
+  {% if users %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+            <tr>
+              <td>
+                <strong>{{ u.name }}</strong>
+                {% if u.user_id == current_user.user_id %}
+                  <span class="badge badge-info">You</span>
+                {% endif %}
+              </td>
+              <td>{{ u.email }}</td>
+              <td>
+                <span class="badge {{ 'badge-admin' if u.role == 'admin' else 'badge-staff' }}">
+                  {{ u.role }}
+                </span>
+              </td>
+              <td>
+                {% if u.is_active %}
+                  <span class="badge badge-active">Active</span>
+                {% else %}
+                  <span class="badge badge-overdue">Deactivated</span>
+                {% endif %}
+              </td>
+              <td>
+                <div class="actions-row">
+                  <a class="btn btn-sm" href="{{ url_for('users.edit_user', user_id=u.user_id) }}">Edit</a>
+                  <a class="btn btn-sm" href="{{ url_for('users.reset_password', user_id=u.user_id) }}">Reset Password</a>
+                  {% if u.user_id != current_user.user_id %}
+                    <form method="post" action="{{ url_for('users.toggle_active', user_id=u.user_id) }}">
+                      <button class="btn btn-sm {{ 'btn-danger' if u.is_active else 'btn-primary' }}" type="submit">
+                        {{ 'Deactivate' if u.is_active else 'Reactivate' }}
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No users found.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -13,7 +13,7 @@
   <div class="actions-row">
     <a class="btn" href="{{ url_for('ewaste.index') }}">All E-waste</a>
     <a class="btn" href="{{ url_for('assets.detail_asset', asset_id=record.asset_id) }}">Asset Detail</a>
-    {% if record.status == 'Disposed' %}
+    {% if current_user.is_admin and record.status == 'Disposed' %}
       <a class="btn btn-primary" href="{{ url_for('ewaste.certificate_pdf', disp_id=record.disp_id) }}">Download PDF Certificate</a>
     {% endif %}
   </div>
@@ -92,6 +92,14 @@
       <span>Disposal Date</span>
       <strong>{{ record.disposal_date.isoformat() if record.disposal_date else '—' }}</strong>
     </div>
+    <div class="meta-item">
+      <span>Created By</span>
+      <strong>{{ record.creator.name if record.creator else 'System / Seed' }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Last Updated By</span>
+      <strong>{{ record.updater.name if record.updater else 'System / Seed' }}</strong>
+    </div>
   </div>
   {% if record.inspection_notes %}
     <div style="margin-top: 1rem;">
@@ -104,27 +112,23 @@
 {% if record.status == 'Identified' %}
   <section class="card">
     <h2>Next Step: Complete Inspection</h2>
-    {% if current_user.is_admin %}
-      <form method="post" action="{{ url_for('ewaste.mark_inspected', disp_id=record.disp_id) }}">
-        <div class="form-grid">
-          <div class="form-group">
-            <label for="hazard_category">Hazard Category</label>
-            <select id="hazard_category" name="hazard_category">
-              {% for h in hazard_categories %}
-                <option value="{{ h }}" {% if record.hazard_category == h %}selected{% endif %}>{{ h }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="inspection_notes">Inspection Notes</label>
-            <input id="inspection_notes" name="inspection_notes" type="text" value="{{ record.inspection_notes or '' }}">
-          </div>
+    <form method="post" action="{{ url_for('ewaste.mark_inspected', disp_id=record.disp_id) }}">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="hazard_category">Hazard Category</label>
+          <select id="hazard_category" name="hazard_category">
+            {% for h in hazard_categories %}
+              <option value="{{ h }}" {% if record.hazard_category == h %}selected{% endif %}>{{ h }}</option>
+            {% endfor %}
+          </select>
         </div>
-        <button class="btn btn-primary" type="submit">Mark Inspected</button>
-      </form>
-    {% else %}
-      <p class="empty-state">Only an Admin can sign off inspection.</p>
-    {% endif %}
+        <div class="form-group">
+          <label for="inspection_notes">Inspection Notes</label>
+          <input id="inspection_notes" name="inspection_notes" type="text" value="{{ record.inspection_notes or '' }}">
+        </div>
+      </div>
+      <button class="btn btn-primary" type="submit">Mark Inspected</button>
+    </form>
   </section>
 {% endif %}
 
@@ -232,7 +236,11 @@
         <button class="btn btn-primary" type="submit">Hand Over to Recycler</button>
       </form>
     {% else %}
-      <p class="empty-state">No verified recyclers registered. Add or verify one in the <a href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>.</p>
+      {% if current_user.is_admin %}
+        <p class="empty-state">No verified recyclers registered. Add or verify one in the <a href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>.</p>
+      {% else %}
+        <p class="empty-state">No verified recyclers registered yet. Contact an admin to add and verify a recycler.</p>
+      {% endif %}
     {% endif %}
   </section>
 {% endif %}

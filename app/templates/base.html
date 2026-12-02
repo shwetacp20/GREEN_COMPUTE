@@ -20,6 +20,10 @@
         <a href="{{ url_for('energy.index') }}" class="{% if request.blueprint == 'energy' %}active{% endif %}">Energy</a>
         <a href="{{ url_for('ewaste.index') }}" class="{% if request.blueprint == 'ewaste' %}active{% endif %}">E-waste</a>
         <a href="{{ url_for('reports.index') }}" class="{% if request.blueprint == 'reports' %}active{% endif %}">Reports</a>
+        {% if current_user.is_admin %}
+          <a href="{{ url_for('departments.index') }}" class="{% if request.blueprint == 'departments' %}active{% endif %}">Departments</a>
+          <a href="{{ url_for('users.index') }}" class="{% if request.blueprint == 'users' %}active{% endif %}">Manage Assistants</a>
+        {% endif %}
       </nav>
       <div class="nav-user">
         <span>{{ current_user.name }}</span>
@@ -31,7 +35,6 @@
     {% else %}
       <nav class="nav-links">
         <a href="{{ url_for('auth.login') }}">Sign in</a>
-        <a href="{{ url_for('auth.register') }}">Register</a>
       </nav>
     {% endif %}
   </header>

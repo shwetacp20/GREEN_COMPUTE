@@ -2,43 +2,9 @@ import csv
 import io
 from datetime import date, timedelta
 
-import pytest
-
-from app import create_app
-from app.models import Asset, db
+from app.models import Asset
 from app.services.predictor import _load_model, predict
-from seed import seed_data
-
-
-class TestConfig:
-    TESTING = True
-    SECRET_KEY = "test-secret"
-    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
-
-
-@pytest.fixture()
-def app():
-    app = create_app(TestConfig)
-    with app.app_context():
-        db.create_all()
-        seed_data()
-        yield app
-        db.session.remove()
-        db.drop_all()
-
-
-@pytest.fixture()
-def client(app):
-    return app.test_client()
-
-
-def login_as(client, email, password):
-    return client.post(
-        "/auth/login",
-        data={"email": email, "password": password},
-        follow_redirects=True,
-    )
+from tests.conftest import login_as
 
 
 def test_predictor_falls_back_safely_when_model_missing(tmp_path):
@@ -56,7 +22,7 @@ def test_predictor_falls_back_safely_when_model_missing(tmp_path):
 
 
 def test_dashboard_renders_summary_cards_and_all_four_charts(client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
     resp = client.get("/dashboard")
     assert resp.status_code == 200
 
@@ -83,7 +49,7 @@ def test_dashboard_json_endpoints_require_login_and_return_expected_schemas(clie
         unauth = client.get(endpoint, follow_redirects=False)
         assert unauth.status_code == 302
 
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     energy = client.get("/api/energy-trend").get_json()
     assert len(energy["dates"]) == 90
@@ -107,7 +73,7 @@ def test_dashboard_json_endpoints_require_login_and_return_expected_schemas(clie
 
 
 def test_csv_exports_for_assets_energy_and_disposal(client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     assets_resp = client.get("/reports/export/assets.csv")
     assert assets_resp.status_code == 200
@@ -133,7 +99,7 @@ def test_csv_exports_for_assets_energy_and_disposal(client):
 
 
 def test_reports_hub_and_printable_monthly_sustainability_report(client):
-    login_as(client, "staff@greencompute.local", "staff123")
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
     hub_resp = client.get("/reports")
     assert hub_resp.status_code == 200

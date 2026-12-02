@@ -8,10 +8,10 @@
     <p class="subtitle">Inspection, hazard tagging, storage monitoring (&gt;{{ storage_limit }} days), recycler handover, and disposal</p>
   </div>
   <div class="actions-row">
-    <a class="btn" href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>
     {% if current_user.is_admin %}
-      <a class="btn btn-primary" href="{{ url_for('ewaste.inspect_asset') }}">+ Inspect / Flag Asset</a>
+      <a class="btn" href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>
     {% endif %}
+    <a class="btn btn-primary" href="{{ url_for('ewaste.inspect_asset') }}">+ Inspect / Flag Asset</a>
   </div>
 </div>
 
@@ -119,7 +119,7 @@
               <td>
                 <div class="actions-row">
                   <a class="btn btn-sm" href="{{ url_for('ewaste.detail', disp_id=r.disp_id) }}">Manage</a>
-                  {% if r.status == 'Disposed' %}
+                  {% if current_user.is_admin and r.status == 'Disposed' %}
                     <a class="btn btn-sm btn-primary" href="{{ url_for('ewaste.certificate_pdf', disp_id=r.disp_id) }}">PDF Cert</a>
                   {% endif %}
                 </div>
