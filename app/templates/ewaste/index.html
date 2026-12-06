@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="page-header">
-  <p class="subtitle" style="margin: 0;">Inspection, hazard tagging, storage monitoring (&gt;{{ storage_limit }} days), recycler handover, and disposal</p>
+  <p class="subtitle" style="margin: 0;">Inspection, hazard tagging, storage monitoring (&gt;{{ hazardous_storage_limit }}d hazardous / &gt;{{ low_hazard_storage_limit }}d low hazard), recycler handover, and disposal</p>
   <div class="actions-row">
     {% if current_user.is_admin %}
       <a class="btn" href="{{ url_for('ewaste.recyclers') }}">Recycler Register</a>
@@ -15,8 +15,9 @@
 
 {% if overdue_storage %}
   <div class="flash flash-danger" style="margin-bottom: 1.25rem;">
-    <strong>Storage Duration Alert (&gt;{{ storage_limit }} days):</strong>
-    {{ overdue_storage|length }} e-waste item(s) have exceeded the {{ storage_limit }}-day storage limit:
+    <strong>Storage Duration Alert:</strong>
+    {{ overdue_storage|length }} e-waste item(s) have exceeded their storage limit
+    ({{ hazardous_storage_limit }}d hazardous / {{ low_hazard_storage_limit }}d low hazard):
     {% for item in overdue_storage %}
       <a href="{{ url_for('ewaste.detail', disp_id=item.disp_id) }}" style="font-weight: 700; color: inherit; text-decoration: underline;">
         {{ item.asset.asset_name }} ({{ storage_days_map.get(item.disp_id) }}d)
@@ -93,18 +94,23 @@
               </td>
               <td>{{ r.classification or '—' }}</td>
               <td>
-                {% if r.hazard_category and r.hazard_category != 'None' %}
-                  <span class="badge badge-overdue">{{ r.hazard_category }}</span>
-                {% else %}
-                  <span class="badge badge-disposed">None</span>
+                {% if r.priority == 'Handle immediately' %}
+                  <div style="margin-bottom: 0.25rem;">
+                    <span class="badge badge-priority-urgent">Handle immediately</span>
+                  </div>
                 {% endif %}
+                <span class="badge {{ r.hazard_badge_css }}">{{ r.hazard_category or 'Low hazard' }}</span>
+                <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem; max-width: 240px;">
+                  {{ r.handling_note }}
+                </div>
               </td>
               <td>
+                {% set item_limit = storage_limit_map.get(r.disp_id, storage_limit) %}
                 {% if r.storage_location %}
                   {{ r.storage_location }}
                   {% if s_days is not none %}
-                    {% if r.status == 'Stored' and s_days > storage_limit %}
-                      <div><span class="badge badge-overdue">{{ s_days }}d (&gt;{{ storage_limit }}d alert)</span></div>
+                    {% if r.status == 'Stored' and s_days > item_limit %}
+                      <div><span class="badge badge-overdue">{{ s_days }}d (&gt;{{ item_limit }}d alert)</span></div>
                     {% else %}
                       <div style="font-size: 0.8rem; color: var(--text-muted);">{{ s_days }} day(s)</div>
                     {% endif %}

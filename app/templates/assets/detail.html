@@ -9,19 +9,196 @@
     {{ asset.department.dept_name if asset.department else 'Unassigned Department' }}
   </p>
   <div class="actions-row">
+    <a class="btn" href="{{ url_for('device_health.index', dept=asset.dept_id) if asset.dept_id else url_for('device_health.index') }}">Device Health</a>
     <a class="btn" href="{{ url_for('assets.list_assets') }}">All Assets</a>
-    <a class="btn" href="{{ url_for('assets.edit_asset', asset_id=asset.asset_id) }}">Edit</a>
-    <a class="btn btn-primary" href="{{ url_for('maintenance.log_maintenance', asset_id=asset.asset_id) }}">Log Maintenance</a>
-    {% if asset.disposal %}
-      <a class="btn" href="{{ url_for('ewaste.detail', disp_id=asset.disposal.disp_id) }}">E-waste Record</a>
-    {% elif asset.status in ('Active', 'Repair') %}
-      <a class="btn" href="{{ url_for('ewaste.inspect_asset', asset_id=asset.asset_id) }}">Flag E-waste</a>
-    {% endif %}
     {% if current_user.is_admin %}
       <form method="post" action="{{ url_for('assets.delete_asset', asset_id=asset.asset_id) }}" onsubmit="return confirm('Delete {{ asset.asset_name }}?');">
         <button class="btn btn-danger" type="submit">Delete</button>
       </form>
     {% endif %}
+  </div>
+</div>
+
+<div class="asset-detail-grid">
+  <!-- Left Card: Photo + Specifications -->
+  <section class="card">
+    <h2>Specifications</h2>
+    <div class="asset-photo-box">
+      {% if asset.image_filename %}
+        <img src="{{ url_for('static', filename='uploads/assets/' + asset.image_filename) }}"
+             alt="{{ asset.asset_name }} photo">
+      {% else %}
+        <div class="asset-photo-placeholder" aria-label="No photo uploaded">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <path d="M8 21h8"/>
+            <path d="M12 17v4"/>
+          </svg>
+          <span>No photo uploaded</span>
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="spec-list">
+      <div class="spec-row">
+        <span>Status</span>
+        <span class="badge badge-{{ asset.status|lower|replace('-', '') }}">{{ asset.status }}</span>
+      </div>
+      <div class="spec-row">
+        <span>Type</span>
+        <strong>{{ asset.type or '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>Host Name</span>
+        <strong>{{ asset.host_name or '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>OS</span>
+        <strong>{{ asset.os or '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>Processor</span>
+        <strong>{{ asset.processor or '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>RAM</span>
+        <strong>{{ (asset.ram_gb|string) + ' GB' if asset.ram_gb is not none else '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>Storage</span>
+        <strong>{{ asset.storage or '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>Purchase Date</span>
+        <strong>{{ asset.purchase_date.isoformat() if asset.purchase_date else '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>Department</span>
+        <strong>{{ asset.department.dept_name if asset.department else '—' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>Created By</span>
+        <strong>{{ asset.creator.name if asset.creator else 'System / Seed' }}</strong>
+      </div>
+      <div class="spec-row">
+        <span>Last Updated By</span>
+        <strong>{{ asset.updater.name if asset.updater else 'System / Seed' }}</strong>
+      </div>
+    </div>
+
+    {% if asset.specifications %}
+      <p class="subtitle" style="margin-top: 0.75rem;">{{ asset.specifications }}</p>
+    {% endif %}
+
+    <div style="margin-top: 0.9rem;">
+      <a class="btn btn-primary" href="{{ url_for('assets.edit_asset', asset_id=asset.asset_id) }}" style="width: 100%;">Edit Asset Details</a>
+    </div>
+  </section>
+
+  <!-- Center Cards: Sustainability Grade + Predictive Maintenance -->
+  <div class="detail-col-stack">
+    <section class="card">
+      <div class="page-header" style="margin-bottom: 0.65rem;">
+        <h2 style="margin: 0;">Sustainability Grade (Green-Grade)</h2>
+        <span class="badge grade-{{ green_report.grade }}">Grade {{ green_report.grade }} &mdash; {{ green_report.score }}/100</span>
+      </div>
+      <p class="subtitle" style="margin-bottom: 0.75rem;">
+        Avg {{ green_report.avg_daily_kwh }} kWh/day vs Dept {{ green_report.dept_avg_kwh }} kWh/day
+        &middot; Est. {{ est_kwh }} kWh/day ({{ est_co2 }} kg CO<sub>2</sub>)
+      </p>
+      <div class="meta-list" style="margin-bottom: 0.85rem;">
+        <div class="meta-item">
+          <span>Energy Efficiency</span>
+          <strong>{{ green_report.energy }} / 40</strong>
+        </div>
+        <div class="meta-item">
+          <span>Lifespan Use</span>
+          <strong>{{ green_report.life }} / 30</strong>
+        </div>
+        <div class="meta-item">
+          <span>Maintenance Burden</span>
+          <strong>{{ green_report.maint }} / 20</strong>
+        </div>
+        <div class="meta-item">
+          <span>Circularity</span>
+          <strong>{{ green_report.circ }} / 10</strong>
+        </div>
+      </div>
+      {% if asset.disposal %}
+        <div class="spec-list" style="margin-bottom: 0.75rem;">
+          <div class="spec-row">
+            <span>E-Waste Hazard</span>
+            <span>
+              <span class="badge {{ asset.disposal.hazard_badge_css }}">{{ asset.disposal.hazard_category or 'Low hazard' }}</span>
+              {% if asset.disposal.priority == 'Handle immediately' %}
+                <span class="badge badge-priority-urgent" style="margin-left: 0.25rem;">Handle immediately</span>
+              {% endif %}
+            </span>
+          </div>
+          <div class="spec-row">
+            <span>Handling Note</span>
+            <strong style="text-align: right; max-width: 65%; font-weight: 500;">{{ asset.disposal.handling_note }}</strong>
+          </div>
+        </div>
+        <a class="btn" href="{{ url_for('ewaste.detail', disp_id=asset.disposal.disp_id) }}" style="width: 100%;">View E-Waste Record</a>
+      {% elif asset.status in ('Active', 'Repair') %}
+        <a class="btn" href="{{ url_for('ewaste.inspect_asset', asset_id=asset.asset_id) }}" style="width: 100%;">Initiate E-Waste</a>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <div class="page-header" style="margin-bottom: 0.65rem;">
+        <h2 style="margin: 0;">Predictive Maintenance</h2>
+        <span class="badge {{ health_badge.css_class }}">Health: {{ health_badge.label }}</span>
+      </div>
+      <div class="spec-list" style="margin-bottom: 0.75rem;">
+        <div class="spec-row">
+          <span>Remaining Lifespan</span>
+          <strong>{{ remaining_life }}</strong>
+        </div>
+        <div class="spec-row">
+          <span>Last Service</span>
+          <strong>{{ health_badge.last_service.isoformat() if health_badge.last_service else 'None logged' }}</strong>
+        </div>
+      </div>
+      <p class="subtitle" style="margin-bottom: 0.85rem;">{{ recommendation }}</p>
+      <a class="btn btn-primary" href="{{ url_for('maintenance.log_maintenance', asset_id=asset.asset_id) }}" style="width: 100%;">Add Maintenance Log</a>
+    </section>
+  </div>
+
+  <!-- Right Cards: Energy Chart + Action Log -->
+  <div class="detail-col-stack">
+    <section class="card">
+      <div class="page-header" style="margin-bottom: 0.65rem;">
+        <h2 style="margin: 0;">Energy &amp; Carbon</h2>
+        <span class="badge {{ 'badge-active' if asset_energy_chart.source == 'metered' else 'badge-info' }}">
+          {{ asset_energy_chart.source }}
+        </span>
+      </div>
+      {% if asset_energy_chart.dates %}
+        <div class="chart-box" style="height: 200px;">
+          <canvas id="assetEnergyChart"></canvas>
+        </div>
+      {% else %}
+        <p class="empty-state">No energy records logged for this asset yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Action Log</h2>
+      {% if action_log %}
+        <ul class="action-log-list">
+          {% for ev in action_log %}
+            <li>
+              <span class="action-log-date">{{ ev.date.isoformat() }}</span>
+              <span class="action-log-text">{{ ev.label }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="empty-state">No recent events recorded.</p>
+      {% endif %}
+    </section>
   </div>
 </div>
 
@@ -34,87 +211,6 @@
         <div class="timeline-detail">{{ step.detail }}</div>
       </div>
     {% endfor %}
-  </div>
-</section>
-
-<section class="card">
-  <h2>Asset Specifications &amp; Profile</h2>
-  <div class="meta-list">
-    <div class="meta-item">
-      <span>Status</span>
-      <span class="badge badge-{{ asset.status|lower|replace('-', '') }}">{{ asset.status }}</span>
-    </div>
-    <div class="meta-item">
-      <span>Department</span>
-      <strong>{{ asset.department.dept_name if asset.department else '—' }}</strong>
-    </div>
-    <div class="meta-item">
-      <span>Purchase Date</span>
-      <strong>{{ asset.purchase_date.isoformat() if asset.purchase_date else '—' }}</strong>
-    </div>
-    <div class="meta-item">
-      <span>Expected Lifespan</span>
-      <strong>{{ asset.expected_life_years }} years</strong>
-    </div>
-    <div class="meta-item">
-      <span>Rated Power</span>
-      <strong>{{ asset.rated_watts }} W</strong>
-    </div>
-    <div class="meta-item">
-      <span>Daily Usage</span>
-      <strong>{{ asset.daily_hours }} hrs/day</strong>
-    </div>
-    <div class="meta-item">
-      <span>Created By</span>
-      <strong>{{ asset.creator.name if asset.creator else 'System / Seed' }}</strong>
-    </div>
-    <div class="meta-item">
-      <span>Last Updated By</span>
-      <strong>{{ asset.updater.name if asset.updater else 'System / Seed' }}</strong>
-    </div>
-  </div>
-  <div style="margin-top: 1rem;">
-    <div style="font-size: 0.8rem; color: var(--text-muted);">Specifications</div>
-    <p style="margin: 0.25rem 0 0;">{{ asset.specifications or 'No specifications recorded.' }}</p>
-  </div>
-</section>
-
-<section class="card">
-  <div class="page-header" style="margin-bottom: 0.75rem;">
-    <div>
-      <h2 style="margin: 0;">Green-Grade &amp; Energy Profile</h2>
-      <p class="subtitle">
-        Avg {{ green_report.avg_daily_kwh }} kWh/day vs Dept Avg {{ green_report.dept_avg_kwh }} kWh/day
-        &middot; Rated Est. {{ est_kwh }} kWh/day ({{ est_co2 }} kg CO<sub>2</sub>/day)
-      </p>
-    </div>
-    <div class="actions-row">
-      <span class="badge {{ health_badge.css_class }}" title="Rule-based health check">
-        Health: {{ health_badge.label }}
-      </span>
-      <span class="badge grade-{{ green_report.grade }}" style="font-size: 0.95rem; padding: 0.3rem 0.75rem;">
-        Grade {{ green_report.grade }} &mdash; {{ green_report.score }}/100
-      </span>
-      <a class="btn btn-sm" href="{{ url_for('energy.manual_entry', asset_id=asset.asset_id) }}">+ Log Meter Reading</a>
-    </div>
-  </div>
-  <div class="meta-list">
-    <div class="meta-item">
-      <span>Energy Efficiency (40)</span>
-      <strong>{{ green_report.energy }} / 40</strong>
-    </div>
-    <div class="meta-item">
-      <span>Lifespan Use (30)</span>
-      <strong>{{ green_report.life }} / 30</strong>
-    </div>
-    <div class="meta-item">
-      <span>Maintenance Burden (20)</span>
-      <strong>{{ green_report.maint }} / 20</strong>
-    </div>
-    <div class="meta-item">
-      <span>Circularity (10)</span>
-      <strong>{{ green_report.circ }} / 10</strong>
-    </div>
   </div>
 </section>
 
@@ -134,7 +230,6 @@
             <th>Action Taken</th>
             <th>Next Due</th>
             <th>Status</th>
-            <th>Logged By</th>
             <th></th>
           </tr>
         </thead>
@@ -164,7 +259,6 @@
                   {{ m.status }}
                 </span>
               </td>
-              <td>{{ m.updater.name if m.updater else (m.creator.name if m.creator else 'System / Seed') }}</td>
               <td>
                 <div class="actions-row">
                   <a class="btn btn-sm" href="{{ url_for('maintenance.detail_maintenance', maint_id=m.maint_id) }}">View</a>
@@ -184,4 +278,51 @@
     <p class="empty-state">No maintenance records logged for this asset yet.</p>
   {% endif %}
 </section>
+
+{% if asset_energy_chart.dates %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  (function () {
+    const payload = {{ asset_energy_chart | tojson }};
+    new Chart(document.getElementById("assetEnergyChart"), {
+      type: "line",
+      data: {
+        labels: payload.dates,
+        datasets: [
+          {
+            label: "kWh/day",
+            data: payload.kwh,
+            borderColor: "#1F7A4D",
+            backgroundColor: "rgba(31, 122, 77, 0.08)",
+            borderWidth: 2,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            tension: 0.35,
+            fill: true,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            labels: {
+              usePointStyle: true,
+              pointStyle: "rectRounded",
+              boxWidth: 8,
+              boxHeight: 8,
+              font: { size: 11, family: "Inter" },
+            },
+          },
+        },
+        scales: {
+          x: { grid: { color: "#F1F5F9" }, border: { display: false } },
+          y: { beginAtZero: true, grid: { color: "#F1F5F9" }, border: { display: false } },
+        },
+      },
+    });
+  })();
+</script>
+{% endif %}
 {% endblock %}

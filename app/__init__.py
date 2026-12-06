@@ -46,6 +46,7 @@ def create_app(config_class=Config):
     for bp in (
         auth.bp,
         assets.bp,
+        assets.device_bp,
         maintenance.bp,
         energy.bp,
         ewaste.bp,
@@ -61,5 +62,9 @@ def create_app(config_class=Config):
     @app.errorhandler(403)
     def forbidden(_error):
         return render_template("errors/403.html"), 403
+
+    @app.errorhandler(413)
+    def payload_too_large(_error):
+        return "Uploaded file exceeds the 2 MB size limit.", 413
 
     return app

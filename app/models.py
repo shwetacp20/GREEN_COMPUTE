@@ -62,6 +62,12 @@ class Asset(db.Model):
     rated_watts = db.Column(db.Float, default=100)
     daily_hours = db.Column(db.Float, default=6)
     status = db.Column(db.String(20), default="Active")  # Active/Repair/E-waste/Disposed
+    host_name = db.Column(db.String(100), nullable=True)
+    os = db.Column(db.String(80), nullable=True)
+    processor = db.Column(db.String(100), nullable=True)
+    ram_gb = db.Column(db.Integer, nullable=True)
+    storage = db.Column(db.String(80), nullable=True)
+    image_filename = db.Column(db.String(255), nullable=True)
     dept_id = db.Column(db.Integer, db.ForeignKey("department.dept_id"))
     created_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
     updated_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
@@ -115,8 +121,27 @@ class Recycler(db.Model):
     auth_number = db.Column(db.String(80), unique=True, nullable=False)
     verified = db.Column(db.Boolean, nullable=False, default=False)
     contact_info = db.Column(db.String(150))
+    authorized_hazards = db.Column(db.String(255), nullable=False, default="")
 
     disposals = db.relationship("DisposalRecord", backref="recycler")
+
+    def get_authorized_hazards(self):
+        """Return list of normalized hazard categories this recycler is authorized for."""
+        from .services.ewaste_service import normalize_hazard_category
+
+        if not self.authorized_hazards:
+            return []
+        return [
+            normalize_hazard_category(item)
+            for item in self.authorized_hazards.split(",")
+            if item.strip()
+        ]
+
+    def is_authorized_for(self, hazard_category):
+        """Return True if this recycler is authorized to handle the given hazard."""
+        from .services.ewaste_service import normalize_hazard_category
+
+        return normalize_hazard_category(hazard_category) in self.get_authorized_hazards()
 
 
 class DisposalRecord(db.Model):
@@ -126,7 +151,12 @@ class DisposalRecord(db.Model):
     asset_id = db.Column(db.Integer, db.ForeignKey("asset.asset_id"))
     recycler_id = db.Column(db.Integer, db.ForeignKey("recycler.recycler_id"))
     classification = db.Column(db.String(20))  # Reusable/Repairable/Recyclable
-    hazard_category = db.Column(db.String(50), default="None")  # Battery, CRT, Circuit Board, Mercury-containing, None
+    hazard_category = db.Column(db.String(50), default="Low hazard")
+    has_battery = db.Column(db.Boolean, nullable=False, default=False)
+    crt_display = db.Column(db.Boolean, nullable=False, default=False)
+    has_lamp = db.Column(db.Boolean, nullable=False, default=False)
+    damaged_swollen = db.Column(db.Boolean, nullable=False, default=False)
+    priority = db.Column(db.String(30), nullable=False, default="Normal")
     inspection_notes = db.Column(db.String(250))
     storage_location = db.Column(db.String(80))
     storage_start = db.Column(db.Date)
@@ -147,6 +177,20 @@ class DisposalRecord(db.Model):
         cascade="all, delete-orphan",
         order_by="DisposalLog.log_id.asc()",
     )
+
+    @property
+    def handling_note(self):
+        """Return the short handling note for this record's hazard category."""
+        from .services.ewaste_service import get_hazard_guidance
+
+        return get_hazard_guidance(self.hazard_category)
+
+    @property
+    def hazard_badge_css(self):
+        """Return the CSS class for this record's colored hazard badge."""
+        from .services.ewaste_service import get_hazard_badge_class
+
+        return get_hazard_badge_class(self.hazard_category)
 
 
 class DisposalLog(db.Model):

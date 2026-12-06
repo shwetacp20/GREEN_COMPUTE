@@ -286,12 +286,30 @@ def seed_data():
 
     # 6. Recyclers (2 verified, 1 unverified)
     sample_recyclers = [
-        ("EcoCycle India Pvt Ltd", "CPCB-EW-2026-101", True, "compliance@ecocycle.example"),
-        ("GreenEarth E-Waste Solutions", "SPCB-KA-2026-204", True, "pickup@greenearth.example"),
-        ("Local Scrap Traders", "PENDING-009", False, "unverified@scrap.example"),
+        (
+            "EcoCycle India Pvt Ltd",
+            "CPCB-EW-2026-101",
+            True,
+            "compliance@ecocycle.example",
+            "Battery, CRT/leaded glass, Mercury lamp, Circuit boards, Toner/ink, Low hazard",
+        ),
+        (
+            "GreenEarth E-Waste Solutions",
+            "SPCB-KA-2026-204",
+            True,
+            "pickup@greenearth.example",
+            "Circuit boards, Toner/ink, Low hazard",
+        ),
+        (
+            "Local Scrap Traders",
+            "PENDING-009",
+            False,
+            "unverified@scrap.example",
+            "Low hazard",
+        ),
     ]
     recycler_map = {}
-    for name, auth_num, verified, contact in sample_recyclers:
+    for name, auth_num, verified, contact, hazards in sample_recyclers:
         rec = Recycler.query.filter_by(name=name).first()
         if not rec:
             rec = Recycler(
@@ -299,6 +317,7 @@ def seed_data():
                 auth_number=auth_num,
                 verified=verified,
                 contact_info=contact,
+                authorized_hazards=hazards,
             )
             db.session.add(rec)
             db.session.flush()

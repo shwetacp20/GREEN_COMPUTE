@@ -62,7 +62,7 @@ def login():
         return redirect(_default_home_for_user(current_user))
 
     selected_role = request.form.get("role", "lab_assistant").strip()
-    entered_email = ""
+    entered_email = None
 
     if request.method == "POST":
         entered_email = request.form.get("email", "").strip().lower()

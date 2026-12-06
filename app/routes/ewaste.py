@@ -7,13 +7,19 @@ from ..models import Asset, Department, DisposalLog, DisposalRecord, Maintenance
 from ..services.ewaste_service import (
     CLASSIFICATIONS,
     HAZARD_CATEGORIES,
+    HAZARD_GUIDANCE,
     STORAGE_ALERT_DAYS,
+    compute_priority,
     days_in_storage,
     generate_disposal_certificate_pdf,
     get_hazard_guidance,
+    get_storage_limit_days,
     is_hazardous,
     is_storage_overdue,
+    is_valid_hazard_input,
     log_state_change,
+    normalize_hazard_category,
+    suggest_hazard,
 )
 from .auth import role_required
 
@@ -31,10 +37,16 @@ def index():
     if status_filter:
         query = query.filter(DisposalRecord.status == status_filter)
 
-    records = query.order_by(DisposalRecord.disp_id.desc()).all()
+    priority_order = db.case((DisposalRecord.priority == "Handle immediately", 0), else_=1)
+    records = query.order_by(priority_order, DisposalRecord.disp_id.desc()).all()
     all_records = DisposalRecord.query.all()
     overdue_storage = [r for r in all_records if is_storage_overdue(r, today=today)]
     storage_days_map = {r.disp_id: days_in_storage(r, today=today) for r in records}
+    storage_limit_map = {
+        r.disp_id: get_storage_limit_days(r.hazard_category) for r in all_records
+    }
+    hazardous_storage_limit = get_storage_limit_days("Battery")
+    low_hazard_storage_limit = get_storage_limit_days("Low hazard")
 
     counts = {
         "total": len(all_records),
@@ -53,9 +65,12 @@ def index():
         records=records,
         overdue_storage=overdue_storage,
         storage_days_map=storage_days_map,
+        storage_limit_map=storage_limit_map,
         counts=counts,
         status_filter=status_filter,
-        storage_limit=STORAGE_ALERT_DAYS,
+        storage_limit=low_hazard_storage_limit,
+        hazardous_storage_limit=hazardous_storage_limit,
+        low_hazard_storage_limit=low_hazard_storage_limit,
         today=today,
     )
 
@@ -69,13 +84,26 @@ def inspect_asset():
         .order_by(Asset.asset_name)
         .all()
     )
-    preselected_asset_id = request.args.get("asset_id", "")
+    preselected_asset_id = request.args.get("asset_id", "").strip()
+    suggested_hazard = "Low hazard"
+    if preselected_asset_id:
+        try:
+            pre_asset = db.session.get(Asset, int(preselected_asset_id))
+            if pre_asset is not None:
+                suggested_hazard = suggest_hazard(pre_asset.type)["hazard_category"]
+        except ValueError:
+            pass
+    asset_types_map = {str(a.asset_id): a.type for a in eligible_assets}
 
     if request.method == "POST":
         asset_raw = request.form.get("asset_id", "").strip()
-        hazard = request.form.get("hazard_category", "None").strip()
+        hazard_raw = request.form.get("hazard_category", "Low hazard").strip()
         notes = request.form.get("inspection_notes", "").strip()
         initial_stage = request.form.get("initial_stage", "Inspected").strip()
+        has_battery = bool(request.form.get("has_battery"))
+        crt_display = bool(request.form.get("crt_display"))
+        has_lamp = bool(request.form.get("has_lamp"))
+        damaged_swollen = bool(request.form.get("damaged_swollen"))
 
         errors = []
         asset = None
@@ -91,8 +119,9 @@ def inspect_asset():
             except ValueError:
                 errors.append("Invalid asset selection.")
 
-        if hazard not in HAZARD_CATEGORIES:
+        if not is_valid_hazard_input(hazard_raw):
             errors.append("Invalid hazard category.")
+        hazard = normalize_hazard_category(hazard_raw)
         if initial_stage not in ("Identified", "Inspected"):
             initial_stage = "Inspected"
 
@@ -104,9 +133,15 @@ def inspect_asset():
                 assets=eligible_assets,
                 selected_asset_id=asset_raw,
                 hazard_categories=HAZARD_CATEGORIES,
+                hazard_guidance_map=HAZARD_GUIDANCE,
+                asset_types_map=asset_types_map,
+                suggested_hazard=suggested_hazard,
                 form_data=request.form,
             )
 
+        priority = compute_priority(
+            hazard, has_battery=has_battery, damaged_swollen=damaged_swollen
+        )
         prev_status = asset.status
         asset.status = "E-waste"
         asset.updated_by = current_user.user_id
@@ -115,6 +150,11 @@ def inspect_asset():
             record = asset.disposal
             record.classification = None
             record.hazard_category = hazard
+            record.has_battery = has_battery
+            record.crt_display = crt_display
+            record.has_lamp = has_lamp
+            record.damaged_swollen = damaged_swollen
+            record.priority = priority
             record.inspection_notes = notes
             record.storage_location = None
             record.storage_start = None
@@ -130,6 +170,11 @@ def inspect_asset():
             record = DisposalRecord(
                 asset_id=asset.asset_id,
                 hazard_category=hazard,
+                has_battery=has_battery,
+                crt_display=crt_display,
+                has_lamp=has_lamp,
+                damaged_swollen=damaged_swollen,
+                priority=priority,
                 inspection_notes=notes,
                 status=prev_status,
                 created_by=current_user.user_id,
@@ -145,10 +190,11 @@ def inspect_asset():
             changed_by=current_user.name,
         )
         if initial_stage == "Inspected":
+            priority_note = " [Handle immediately]" if priority == "Handle immediately" else ""
             log_state_change(
                 record,
                 "Inspected",
-                note=f"Inspected; hazard tagged as {hazard}",
+                note=f"Inspected; hazard tagged as {hazard}{priority_note}",
                 changed_by=current_user.name,
             )
 
@@ -164,6 +210,9 @@ def inspect_asset():
         assets=eligible_assets,
         selected_asset_id=preselected_asset_id,
         hazard_categories=HAZARD_CATEGORIES,
+        hazard_guidance_map=HAZARD_GUIDANCE,
+        asset_types_map=asset_types_map,
+        suggested_hazard=suggested_hazard,
         form_data={},
     )
 
@@ -179,7 +228,8 @@ def detail(disp_id):
     )
     departments = Department.query.order_by(Department.dept_name).all()
     storage_days = days_in_storage(record, today=today)
-    overdue = is_storage_overdue(record, today=today)
+    storage_limit = get_storage_limit_days(record.hazard_category)
+    overdue = is_storage_overdue(record, today=today, limit=storage_limit)
 
     return render_template(
         "ewaste/detail.html",
@@ -192,7 +242,7 @@ def detail(disp_id):
         hazard_guidance=get_hazard_guidance(record.hazard_category),
         storage_days=storage_days,
         storage_overdue=overdue,
-        storage_limit=STORAGE_ALERT_DAYS,
+        storage_limit=storage_limit,
         today=today,
     )
 
@@ -202,14 +252,18 @@ def detail(disp_id):
 def mark_inspected(disp_id):
     """Complete inspection on an Identified e-waste item."""
     record = db.get_or_404(DisposalRecord, disp_id)
-    hazard = request.form.get("hazard_category", record.hazard_category or "None").strip()
+    hazard_raw = request.form.get("hazard_category", record.hazard_category or "Low hazard").strip()
     notes = request.form.get("inspection_notes", "").strip()
 
-    if hazard not in HAZARD_CATEGORIES:
+    if not is_valid_hazard_input(hazard_raw):
         flash("Invalid hazard category.", "danger")
         return redirect(url_for("ewaste.detail", disp_id=disp_id))
+    hazard = normalize_hazard_category(hazard_raw)
 
     record.hazard_category = hazard
+    record.priority = compute_priority(
+        hazard, has_battery=record.has_battery, damaged_swollen=record.damaged_swollen
+    )
     if notes:
         record.inspection_notes = notes
     record.updated_by = current_user.user_id
@@ -230,17 +284,21 @@ def classify(disp_id):
     """Classify an inspected item as Reusable, Repairable, or Recyclable."""
     record = db.get_or_404(DisposalRecord, disp_id)
     classification = request.form.get("classification", "").strip()
-    hazard = request.form.get("hazard_category", record.hazard_category or "None").strip()
+    hazard_raw = request.form.get("hazard_category", record.hazard_category or "Low hazard").strip()
 
     if classification not in CLASSIFICATIONS:
         flash("Please choose Reusable, Repairable, or Recyclable.", "danger")
         return redirect(url_for("ewaste.detail", disp_id=disp_id))
-    if hazard not in HAZARD_CATEGORIES:
+    if not is_valid_hazard_input(hazard_raw):
         flash("Invalid hazard category.", "danger")
         return redirect(url_for("ewaste.detail", disp_id=disp_id))
+    hazard = normalize_hazard_category(hazard_raw)
 
     record.classification = classification
     record.hazard_category = hazard
+    record.priority = compute_priority(
+        hazard, has_battery=record.has_battery, damaged_swollen=record.damaged_swollen
+    )
     record.updated_by = current_user.user_id
     log_state_change(
         record,
@@ -383,6 +441,13 @@ def handover(disp_id):
     if not recycler.verified:
         flash("Only verified recyclers can be selected for handover.", "danger")
         return redirect(url_for("ewaste.detail", disp_id=disp_id))
+    if not recycler.is_authorized_for(record.hazard_category):
+        norm_hazard = normalize_hazard_category(record.hazard_category)
+        flash(
+            f"Recycler '{recycler.name}' is not authorized to handle '{norm_hazard}' hazards.",
+            "danger",
+        )
+        return redirect(url_for("ewaste.detail", disp_id=disp_id))
 
     record.recycler_id = recycler.recycler_id
     record.recycler_name = recycler.name
@@ -467,6 +532,10 @@ def recyclers():
         auth_number = request.form.get("auth_number", "").strip()
         contact_info = request.form.get("contact_info", "").strip()
         verified = bool(request.form.get("verified"))
+        authorized_list = [
+            h for h in request.form.getlist("authorized_hazards") if h in HAZARD_CATEGORIES
+        ]
+        authorized_hazards = ", ".join(authorized_list)
 
         if not name or not auth_number:
             flash("Recycler name and authorisation number are required.", "danger")
@@ -481,6 +550,7 @@ def recyclers():
                     auth_number=auth_number,
                     contact_info=contact_info,
                     verified=verified,
+                    authorized_hazards=authorized_hazards,
                 )
             )
             db.session.commit()
@@ -488,7 +558,11 @@ def recyclers():
             return redirect(url_for("ewaste.recyclers"))
 
     all_recyclers = Recycler.query.order_by(Recycler.verified.desc(), Recycler.name).all()
-    return render_template("ewaste/recyclers.html", recyclers=all_recyclers)
+    return render_template(
+        "ewaste/recyclers.html",
+        recyclers=all_recyclers,
+        hazard_categories=HAZARD_CATEGORIES,
+    )
 
 
 @bp.route("/recyclers/<int:recycler_id>/toggle-verify", methods=["POST"])

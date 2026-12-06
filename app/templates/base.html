@@ -32,13 +32,13 @@
             <span>Dashboard</span>
           </a>
 
-          <a href="{{ url_for('assets.list_assets') }}" class="nav-link {% if request.blueprint == 'assets' %}active{% endif %}">
+          <a href="{{ url_for('device_health.index') }}" class="nav-link {% if request.blueprint in ('device_health', 'assets') %}active{% endif %}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="2" y="3" width="20" height="14" rx="2"/>
               <path d="M8 21h8"/>
               <path d="M12 17v4"/>
             </svg>
-            <span>Assets</span>
+            <span>Device Health</span>
           </a>
 
           <a href="{{ url_for('maintenance.list_maintenance') }}" class="nav-link {% if request.blueprint == 'maintenance' %}active{% endif %}">

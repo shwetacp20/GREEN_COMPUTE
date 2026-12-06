@@ -27,7 +27,7 @@
 
         <div class="form-group">
           <label for="hazard_category">Hazard Tagging *</label>
-          {% set current_hazard = form_data.get('hazard_category', 'None') %}
+          {% set current_hazard = form_data.get('hazard_category', suggested_hazard or 'Low hazard') %}
           <select id="hazard_category" name="hazard_category" required>
             {% for h in hazard_categories %}
               <option value="{{ h }}" {% if current_hazard == h %}selected{% endif %}>{{ h }}</option>
@@ -45,8 +45,32 @@
         </div>
       </div>
 
+      <div class="form-group" style="margin-bottom: 1rem;">
+        <label style="margin-bottom: 0.45rem;">Component &amp; Condition Flags</label>
+        <div class="actions-row" style="gap: 1.25rem; flex-wrap: wrap;">
+          <label style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; margin: 0;">
+            <input id="has_battery" name="has_battery" type="checkbox" style="width: auto;" {% if form_data.get('has_battery') %}checked{% endif %}>
+            Has battery
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; margin: 0;">
+            <input id="crt_display" name="crt_display" type="checkbox" style="width: auto;" {% if form_data.get('crt_display') %}checked{% endif %}>
+            CRT display
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; margin: 0;">
+            <input id="has_lamp" name="has_lamp" type="checkbox" style="width: auto;" {% if form_data.get('has_lamp') %}checked{% endif %}>
+            Has lamp
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; margin: 0; color: #b91c1c;">
+            <input id="damaged_swollen" name="damaged_swollen" type="checkbox" style="width: auto;" {% if form_data.get('damaged_swollen') %}checked{% endif %}>
+            Damaged / leaking / swollen
+          </label>
+        </div>
+      </div>
+
       <div id="hazard-warning-box" class="flash flash-warning" style="display: none; margin-bottom: 1rem;">
-        <strong>Hazardous Item Warning:</strong> <span id="hazard-guidance-text"></span>
+        <strong>Handling Note (<span id="hazard-cat-label"></span>):</strong>
+        <span id="hazard-guidance-text"></span>
+        <span id="hazard-priority-note" style="display: none; font-weight: 700; color: #b91c1c;"> &mdash; Priority: Handle immediately!</span>
       </div>
 
       <div class="form-group">
@@ -67,28 +91,59 @@
 
 <script>
   (function () {
-    const guidance = {
-      "Battery": "Fire & chemical leak risk: store in a cool, dry, fire-resistant cabinet; insulate terminals.",
-      "CRT": "Lead-glass & implosion risk: store upright on padded shelving; never stack or break tubes.",
-      "Circuit Board": "Heavy-metal hazard: pack in sealed anti-static bins away from moisture.",
-      "Mercury-containing": "Toxic mercury vapor risk: store intact in rigid, leak-proof, ventilated containers.",
-      "None": ""
-    };
-    const select = document.getElementById("hazard_category");
+    const guidance = {{ hazard_guidance_map | tojson }};
+    const assetTypes = {{ asset_types_map | tojson }};
+    const assetSelect = document.getElementById("asset_id");
+    const hazardSelect = document.getElementById("hazard_category");
+    const cbBattery = document.getElementById("has_battery");
+    const cbCrt = document.getElementById("crt_display");
+    const cbLamp = document.getElementById("has_lamp");
+    const cbDamaged = document.getElementById("damaged_swollen");
     const box = document.getElementById("hazard-warning-box");
+    const catLabel = document.getElementById("hazard-cat-label");
     const text = document.getElementById("hazard-guidance-text");
-    if (!select || !box) return;
-    function update() {
-      const val = select.value;
-      if (val && val !== "None") {
-        text.textContent = guidance[val] || "Follow hazardous e-waste containment rules.";
+    const priorityNote = document.getElementById("hazard-priority-note");
+    if (!hazardSelect || !box) return;
+
+    function suggestCategory() {
+      if (cbCrt && cbCrt.checked) return "CRT/leaded glass";
+      if (cbLamp && cbLamp.checked) return "Mercury lamp";
+      if (cbBattery && cbBattery.checked) return "Battery";
+      const aid = assetSelect ? assetSelect.value : "";
+      const t = (assetTypes[aid] || "").toLowerCase();
+      if (["ups", "laptop", "notebook", "tablet", "phone", "mobile", "battery"].some(k => t.includes(k))) return "Battery";
+      if (t.includes("crt")) return "CRT/leaded glass";
+      if (t.includes("projector") || t.includes("lamp")) return "Mercury lamp";
+      if (["printer", "copier", "toner", "ink"].some(k => t.includes(k))) return "Toner/ink";
+      if (["desktop", "pc", "workstation", "server", "switch", "router", "network", "monitor", "display", "scanner"].some(k => t.includes(k))) return "Circuit boards";
+      return "Low hazard";
+    }
+
+    function updateBanner() {
+      const val = hazardSelect.value;
+      if (val) {
+        if (catLabel) catLabel.textContent = val;
+        text.textContent = guidance[val] || "Follow e-waste handling rules.";
+        const urgent = cbDamaged && cbDamaged.checked && ((cbBattery && cbBattery.checked) || val === "Battery");
+        if (priorityNote) priorityNote.style.display = urgent ? "inline" : "none";
         box.style.display = "block";
       } else {
         box.style.display = "none";
       }
     }
-    select.addEventListener("change", update);
-    update();
+
+    function applySuggestion() {
+      hazardSelect.value = suggestCategory();
+      updateBanner();
+    }
+
+    if (assetSelect) assetSelect.addEventListener("change", applySuggestion);
+    [cbBattery, cbCrt, cbLamp].forEach(cb => {
+      if (cb) cb.addEventListener("change", applySuggestion);
+    });
+    if (cbDamaged) cbDamaged.addEventListener("change", updateBanner);
+    hazardSelect.addEventListener("change", updateBanner);
+    updateBanner();
   })();
 </script>
 {% endblock %}

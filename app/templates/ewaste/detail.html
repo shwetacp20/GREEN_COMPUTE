@@ -69,7 +69,16 @@
     </div>
     <div class="meta-item">
       <span>Hazard Category</span>
-      <strong>{{ record.hazard_category or 'None' }}</strong>
+      <strong>
+        <span class="badge {{ record.hazard_badge_css }}">{{ record.hazard_category or 'Low hazard' }}</span>
+        {% if record.priority == 'Handle immediately' %}
+          <span class="badge badge-priority-urgent" style="margin-left: 0.35rem;">Handle immediately</span>
+        {% endif %}
+      </strong>
+    </div>
+    <div class="meta-item">
+      <span>Handling Note</span>
+      <strong>{{ record.handling_note }}</strong>
     </div>
     <div class="meta-item">
       <span>Storage</span>
@@ -222,7 +231,9 @@
             <select id="recycler_id" name="recycler_id" required>
               <option value="">Select verified recycler...</option>
               {% for rec in verified_recyclers %}
-                <option value="{{ rec.recycler_id }}">{{ rec.name }} ({{ rec.auth_number }})</option>
+                <option value="{{ rec.recycler_id }}">
+                  {{ rec.name }} ({{ rec.auth_number }}) &mdash; {{ rec.authorized_hazards or 'No hazards specified' }}
+                </option>
               {% endfor %}
             </select>
           </div>

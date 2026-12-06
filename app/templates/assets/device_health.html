@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Device Health | Green-Compute{% endblock %}
+{% block page_title %}Device Health{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <p class="subtitle" style="margin: 0;">Labs-first workstation &amp; laptop health overview by department</p>
+  <div class="actions-row">
+    <a class="btn" href="{{ url_for('assets.list_assets') }}">All Assets</a>
+    <a class="btn btn-primary" href="{{ url_for('assets.create_asset') }}">+ Register Asset</a>
+  </div>
+</div>
+
+<div class="device-health-layout">
+  <aside class="labs-sidebar" aria-label="Departments">
+    <div class="labs-sidebar-title">Departments</div>
+    <div class="labs-list">
+      {% for item in dept_list %}
+        {% set is_selected = selected_dept and item.dept.dept_id == selected_dept.dept_id %}
+        <a href="{{ url_for('device_health.index', dept=item.dept.dept_id) }}"
+           class="lab-item {{ 'active' if is_selected else '' }}">
+          <span class="lab-item-name">{{ item.dept.dept_name }}</span>
+          <span class="badge {{ 'badge-admin' if is_selected else 'badge-staff' }}">{{ item.total_computers }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  </aside>
+
+  <section class="labs-main">
+    {% if selected_dept %}
+      <div class="lab-summary-grid">
+        <div class="stat-card">
+          <div class="stat-label">Total Computers ({{ selected_dept.dept_name }})</div>
+          <div class="stat-value">{{ selected_summary.total_computers }}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Desktops / Workstations</div>
+          <div class="stat-value">{{ selected_summary.desktops }}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Laptops</div>
+          <div class="stat-value">{{ selected_summary.laptops }}</div>
+        </div>
+      </div>
+
+      <section class="card">
+        <h2>{{ selected_dept.dept_name }} &mdash; Devices</h2>
+        {% if selected_summary.total_computers == 0 and not lab_assets %}
+          <p class="empty-state">No computers in this lab yet.</p>
+        {% else %}
+          {% if selected_summary.total_computers == 0 %}
+            <p class="empty-state" style="margin-bottom: 0.75rem;">No computers in this lab yet (showing non-computer hardware below).</p>
+          {% endif %}
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Asset ID</th>
+                  <th>Host Name</th>
+                  <th>Type</th>
+                  <th>Green-Grade</th>
+                  <th>Prediction</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for a in lab_assets %}
+                  {% set gg = green_grades.get(a.asset_id) %}
+                  {% set pred = predictions.get(a.asset_id) %}
+                  <tr class="clickable-row" onclick="window.location='{{ url_for('assets.detail_asset', asset_id=a.asset_id) }}'">
+                    <td>
+                      <a href="{{ url_for('assets.detail_asset', asset_id=a.asset_id) }}" onclick="event.stopPropagation();">
+                        <strong>#{{ a.asset_id }}</strong>
+                      </a>
+                    </td>
+                    <td>{{ a.host_name or a.asset_name }}</td>
+                    <td>{{ a.type or '—' }}</td>
+                    <td>
+                      {% if gg %}
+                        <span class="badge grade-{{ gg.grade }}">{{ gg.grade }} ({{ gg.score }})</span>
+                      {% else %}
+                        —
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if pred %}
+                        <span class="badge {{ pred.css_class }}">{{ pred.label }}</span>
+                      {% else %}
+                        —
+                      {% endif %}
+                    </td>
+                    <td>
+                      <span class="badge badge-{{ a.status|lower|replace('-', '') }}">{{ a.status }}</span>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </section>
+    {% else %}
+      <section class="card">
+        <p class="empty-state">No departments found yet.</p>
+      </section>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

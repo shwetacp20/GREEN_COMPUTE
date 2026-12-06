@@ -399,3 +399,48 @@ def test_login_deactivated_user_rejected(app, client):
     assert resp.status_code == 200
     assert b"deactivated" in resp.data
     assert client.get("/assets", follow_redirects=False).status_code == 302
+
+
+def test_login_page_has_no_prefilled_values_and_disables_autocomplete(client):
+    import re
+
+    resp = client.get("/auth/login")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+
+    form_match = re.search(r"<form\b[^>]*>", html)
+    assert form_match is not None
+    assert 'autocomplete="off"' in form_match.group(0)
+
+    email_match = re.search(r'<input\b[^>]*id="email"[^>]*>', html)
+    assert email_match is not None
+    assert 'autocomplete="off"' in email_match.group(0)
+    assert "value=" not in email_match.group(0)
+
+    password_match = re.search(r'<input\b[^>]*id="password"[^>]*>', html)
+    assert password_match is not None
+    assert 'autocomplete="new-password"' in password_match.group(0)
+    assert "value=" not in password_match.group(0)
+
+
+def test_failed_login_keeps_email_but_clears_password(client):
+    import re
+
+    resp = login_as(
+        client,
+        "typed.user@example.com",
+        "SecretAttempt99!",
+        role="lab_assistant",
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+
+    email_match = re.search(r'<input\b[^>]*id="email"[^>]*>', html)
+    assert email_match is not None
+    assert 'value="typed.user@example.com"' in email_match.group(0)
+
+    password_match = re.search(r'<input\b[^>]*id="password"[^>]*>', html)
+    assert password_match is not None
+    assert "value=" not in password_match.group(0)
+    assert "SecretAttempt99!" not in html
