@@ -50,6 +50,11 @@ def rule_based_predict(asset, last_service, past_issues=0, today=None):
 def predict(asset, last_service, past_issues=0, today=None, model=None):
     """Predict maintenance health, falling back to rules if ml/model.joblib is absent."""
     ref_date = today or date.today()
+    if asset.status in ("E-waste", "Disposed"):
+        return "Replace"
+    if asset.status == "Repair":
+        return "Service Soon"
+
     active_model = model if model is not None else _model
 
     if active_model is not None:
@@ -74,6 +79,12 @@ def predict(asset, last_service, past_issues=0, today=None, model=None):
             )
             label = str(active_model.predict(row)[0])
             if label in _VALID_LABELS:
+                if (
+                    label == "Healthy"
+                    and last_service is not None
+                    and (ref_date - last_service).days > 180
+                ):
+                    return "Service Soon"
                 return label
         except Exception:
             pass
