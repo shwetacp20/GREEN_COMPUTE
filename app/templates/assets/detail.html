@@ -104,7 +104,12 @@
       </div>
       <p class="subtitle" style="margin-bottom: 0.75rem;">
         Avg {{ green_report.avg_daily_kwh }} kWh/day vs Dept {{ green_report.dept_avg_kwh }} kWh/day
-        &middot; Est. {{ est_kwh }} kWh/day ({{ est_co2 }} kg CO<sub>2</sub>)
+        &middot;
+        {% if est_kwh is not none %}
+          Est. {{ est_kwh }} kWh/day ({{ est_co2 }} kg CO<sub>2</sub>)
+        {% else %}
+          Est. &mdash; (add rated watts &amp; daily hours)
+        {% endif %}
       </p>
       <div class="meta-list" style="margin-bottom: 0.85rem;">
         <div class="meta-item">
@@ -168,19 +173,51 @@
 
   <!-- Right Cards: Energy Chart + Action Log -->
   <div class="detail-col-stack">
-    <section class="card">
-      <div class="page-header" style="margin-bottom: 0.65rem;">
+    <section class="card" style="width: 100%;">
+      <div class="page-header" style="margin-bottom: 0.5rem;">
         <h2 style="margin: 0;">Energy &amp; Carbon</h2>
-        <span class="badge {{ 'badge-active' if asset_energy_chart.source == 'metered' else 'badge-info' }}">
-          {{ asset_energy_chart.source }}
+        <span class="badge {{ 'badge-active' if asset_energy_chart.badge == 'metered' else 'badge-info' }}">
+          {{ asset_energy_chart.badge }}
         </span>
       </div>
-      {% if asset_energy_chart.dates %}
-        <div class="chart-box" style="height: 200px;">
+      {% if asset_energy_chart.has_series %}
+        {% if asset_energy_chart.all_projected %}
+          <p class="subtitle" style="margin-top: 0; margin-bottom: 0.5rem; font-size: 11px;">
+            No recorded readings yet. Showing the expected daily use from rated power
+            ({{ '%g'|format(asset.rated_watts) }} W &times; {{ '%g'|format(asset.daily_hours) }} h).
+            {% if current_user.is_admin %}
+              <a href="{{ url_for('settings.index') }}" style="text-decoration: underline;">Record today's reading</a>
+            {% endif %}
+          </p>
+        {% endif %}
+        <div class="chart-box" style="height: 200px; position: relative; width: 100%;">
           <canvas id="assetEnergyChart"></canvas>
         </div>
+        <div class="energy-html-legend" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-top: 0.5rem; font-size: 11px; color: var(--text-muted);">
+          {% for item in asset_energy_chart.legend_items %}
+            <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
+              <span style="display: inline-block; width: 16px; height: 0; border-top: 2px {{ 'dashed' if item.style == 'dashed' else 'solid' }} {{ item.color }};"></span>
+              <span>{{ item.label }}</span>
+            </span>
+          {% endfor %}
+        </div>
+        {% if asset_energy_chart.has_backfilled %}
+          <p class="subtitle" style="margin-top: 0.25rem; margin-bottom: 0; font-size: 11px; color: var(--text-muted);">
+            Includes simulated history (backfilled)
+          </p>
+        {% endif %}
+        <p class="subtitle" style="margin-top: 0.4rem; margin-bottom: 0; font-size: 11px;">
+          {% if asset_energy_chart.is_placeholder %}
+            Factor: {{ asset_energy_chart.emission_factor }} kg CO<sub>2</sub>/kWh (placeholder, not an official value)
+          {% else %}
+            Factor: {{ asset_energy_chart.emission_factor }} kg CO<sub>2</sub>/kWh ({{ asset_energy_chart.factor_source }}, {{ asset_energy_chart.factor_year }})
+          {% endif %}
+        </p>
       {% else %}
-        <p class="empty-state">No energy records logged for this asset yet.</p>
+        <p class="empty-state" style="margin-bottom: 0.5rem;">
+          Add rated watts and daily hours to see an energy estimate.
+        </p>
+        <a class="btn btn-sm" href="{{ url_for('assets.edit_asset', asset_id=asset.asset_id) }}">Edit Asset</a>
       {% endif %}
     </section>
 
@@ -279,46 +316,124 @@
   {% endif %}
 </section>
 
-{% if asset_energy_chart.dates %}
+{% if asset_energy_chart.has_series %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
   (function () {
     const payload = {{ asset_energy_chart | tojson }};
+    const activeKeys = new Set((payload.legend_items || []).map(function (i) { return i.key; }));
+    const datasets = [];
+    if (activeKeys.has("estimated")) {
+      datasets.push({
+        label: "Recorded (estimated)",
+        data: payload.recorded_estimated_kwh,
+        borderColor: "#1F7A4D",
+        backgroundColor: "rgba(31, 122, 77, 0.08)",
+        borderWidth: 2,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        tension: 0.35,
+        spanGaps: false,
+        fill: true,
+        isProjected: false,
+      });
+    }
+    if (activeKeys.has("metered")) {
+      datasets.push({
+        label: "Recorded (metered)",
+        data: payload.recorded_metered_kwh,
+        borderColor: "#0284C7",
+        backgroundColor: "rgba(2, 132, 199, 0.10)",
+        borderWidth: 2.5,
+        pointRadius: 2.5,
+        pointHoverRadius: 4,
+        tension: 0.35,
+        spanGaps: false,
+        fill: false,
+        isProjected: false,
+      });
+    }
+    if (activeKeys.has("backfilled")) {
+      datasets.push({
+        label: "Recorded (backfilled)",
+        data: payload.recorded_backfilled_kwh,
+        borderColor: "#34D399",
+        backgroundColor: "rgba(110, 231, 183, 0.22)",
+        borderWidth: 2,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        tension: 0.35,
+        spanGaps: false,
+        fill: true,
+        isProjected: false,
+      });
+    }
+    if (activeKeys.has("projected")) {
+      datasets.push({
+        label: "Projected from rated power",
+        data: payload.projected_kwh,
+        borderColor: "#94A3B8",
+        backgroundColor: "rgba(148, 163, 184, 0.05)",
+        borderWidth: 1.5,
+        borderDash: [5, 5],
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        tension: 0,
+        spanGaps: false,
+        fill: false,
+        isProjected: true,
+      });
+    }
+
     new Chart(document.getElementById("assetEnergyChart"), {
       type: "line",
       data: {
-        labels: payload.dates,
-        datasets: [
-          {
-            label: "kWh/day",
-            data: payload.kwh,
-            borderColor: "#1F7A4D",
-            backgroundColor: "rgba(31, 122, 77, 0.08)",
-            borderWidth: 2,
-            pointRadius: 0,
-            pointHoverRadius: 4,
-            tension: 0.35,
-            fill: true,
-          },
-        ],
+        labels: payload.short_dates,
+        datasets: datasets,
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: {
-            labels: {
-              usePointStyle: true,
-              pointStyle: "rectRounded",
-              boxWidth: 8,
-              boxHeight: 8,
-              font: { size: 11, family: "Inter" },
+          legend: { display: false },
+          tooltip: {
+            titleFont: { size: 11, family: "Inter" },
+            bodyFont: { size: 11, family: "Inter" },
+            callbacks: {
+              label: function (ctx) {
+                if (ctx.dataset.isProjected) {
+                  return "Projected, not recorded (" + ctx.parsed.y + " kWh)";
+                }
+                return ctx.dataset.label + ": " + ctx.parsed.y + " kWh";
+              },
             },
           },
         },
         scales: {
-          x: { grid: { color: "#F1F5F9" }, border: { display: false } },
-          y: { beginAtZero: true, grid: { color: "#F1F5F9" }, border: { display: false } },
+          x: {
+            grid: { color: "#F1F5F9" },
+            border: { display: false },
+            ticks: {
+              maxRotation: 0,
+              minRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: 6,
+              font: { size: 11, family: "Inter" },
+            },
+          },
+          y: {
+            beginAtZero: true,
+            title: {
+              display: true,
+              text: "kWh per day",
+              font: { size: 11, family: "Inter" },
+            },
+            grid: { color: "#F1F5F9" },
+            border: { display: false },
+            ticks: {
+              font: { size: 11, family: "Inter" },
+            },
+          },
         },
       },
     });

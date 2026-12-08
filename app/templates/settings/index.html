@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Admin Settings | Green-Compute{% endblock %}
+{% block page_title %}Admin Settings{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <p class="subtitle" style="margin: 0;">Configure the grid emission factor and run daily energy recording</p>
+</div>
+
+{% if setting.is_placeholder %}
+  <div class="flash flash-warning" style="margin-bottom: 1rem;">
+    <strong>Warning:</strong> Placeholder factor, replace with the official CEA value (placeholder, not an official value).
+  </div>
+{% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Grid Emission Factor</h2>
+    <form method="post" action="{{ url_for('settings.index') }}">
+      <div class="form-group">
+        <label for="emission_factor">Emission Factor (kg CO<sub>2</sub> / kWh) *</label>
+        <input id="emission_factor" name="emission_factor" type="number" step="0.001" min="0.001" max="10" required
+               value="{{ setting.emission_factor }}">
+      </div>
+      <div class="form-group">
+        <label for="factor_source">Factor Source *</label>
+        <input id="factor_source" name="factor_source" type="text" required maxlength="150"
+               value="{{ setting.factor_source }}">
+      </div>
+      <div class="form-group">
+        <label for="factor_year">Factor Year *</label>
+        <input id="factor_year" name="factor_year" type="number" min="1990" max="2100" required
+               value="{{ setting.factor_year }}">
+      </div>
+      <button class="btn btn-primary" type="submit">Save Emission Settings</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Daily Energy Recording</h2>
+    <p class="subtitle" style="margin-bottom: 1rem;">
+      Generate today's <code>EnergyRecord</code> rows for all operational assets using telemetry when available or each asset's rated wattage and daily hours. Safe to run multiple times per day.
+    </p>
+    <form method="post" action="{{ url_for('settings.record_energy_now') }}">
+      <button class="btn btn-primary" type="submit">Record Today's Energy</button>
+    </form>
+    <p class="subtitle" style="margin-top: 1rem; font-size: 0.85rem;">
+      CLI equivalents: <code>flask record-energy</code>, <code>flask energy-audit</code>, <code>flask backfill-energy --days 30 --missing-only</code>.
+    </p>
+  </section>
+</div>
+{% endblock %}

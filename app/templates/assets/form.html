@@ -99,16 +99,27 @@
                value="{{ form_data.get('expected_life_years', asset.expected_life_years if is_edit else 5) }}">
       </div>
 
+      {% set default_power = typical_power_map.get(current_type, {'rated_watts': 150, 'daily_hours': 8}) %}
       <div class="form-group">
-        <label for="rated_watts">Rated Power (Watts)</label>
-        <input id="rated_watts" name="rated_watts" type="number" step="0.1" min="0"
-               value="{{ form_data.get('rated_watts', asset.rated_watts if is_edit else 100) }}">
+        <label for="rated_watts">
+          Rated Power (Watts) <span id="power-req-mark">*</span>
+        </label>
+        <input id="rated_watts" name="rated_watts" type="number" step="0.1" min="0.1" max="10000" required
+               value="{{ form_data.get('rated_watts', (asset.rated_watts if asset.rated_watts is not none else '') if is_edit else default_power.rated_watts) }}">
+        <span style="font-size: 11px; color: var(--text-muted);">
+          Check the power label on the device (prefill: assumed typical values, please check the device label).
+        </span>
       </div>
 
       <div class="form-group">
-        <label for="daily_hours">Daily Usage (Hours)</label>
-        <input id="daily_hours" name="daily_hours" type="number" step="0.5" min="0" max="24"
-               value="{{ form_data.get('daily_hours', asset.daily_hours if is_edit else 6) }}">
+        <label for="daily_hours">
+          Daily Usage (Hours) <span id="hours-req-mark">*</span>
+        </label>
+        <input id="daily_hours" name="daily_hours" type="number" step="0.5" min="0.1" max="24" required
+               value="{{ form_data.get('daily_hours', (asset.daily_hours if asset.daily_hours is not none else '') if is_edit else default_power.daily_hours) }}">
+        <span style="font-size: 11px; color: var(--text-muted);">
+          Assumed typical values, please check the device label (0.1&ndash;24 hrs/day).
+        </span>
       </div>
 
       <div class="form-group">
@@ -132,4 +143,38 @@
     </div>
   </form>
 </section>
+
+<script>
+  (function () {
+    const typicalPower = {{ typical_power_map | tojson }};
+    const computerTypes = new Set({{ computer_power_types | tojson }});
+    const isEdit = {{ 'true' if is_edit else 'false' }};
+    const typeSelect = document.getElementById("type");
+    const wattsInput = document.getElementById("rated_watts");
+    const hoursInput = document.getElementById("daily_hours");
+    const powerReqMark = document.getElementById("power-req-mark");
+    const hoursReqMark = document.getElementById("hours-req-mark");
+    if (!typeSelect || !wattsInput || !hoursInput) return;
+
+    let userEditedPower = false;
+    wattsInput.addEventListener("input", function () { userEditedPower = true; });
+    hoursInput.addEventListener("input", function () { userEditedPower = true; });
+
+    function syncTypePower(applyPrefill) {
+      const selected = typeSelect.value;
+      wattsInput.required = true;
+      hoursInput.required = true;
+      if (powerReqMark) powerReqMark.style.display = "inline";
+      if (hoursReqMark) hoursReqMark.style.display = "inline";
+
+      if (applyPrefill && !isEdit && !userEditedPower && typicalPower[selected]) {
+        wattsInput.value = typicalPower[selected].rated_watts;
+        hoursInput.value = typicalPower[selected].daily_hours;
+      }
+    }
+
+    typeSelect.addEventListener("change", function () { syncTypePower(true); });
+    syncTypePower(false);
+  })();
+</script>
 {% endblock %}

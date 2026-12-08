@@ -5,6 +5,7 @@ from flask_login import login_required
 from sqlalchemy import func
 
 from ..models import Asset, Department, DisposalRecord, EnergyRecord, Maintenance, db
+from ..services.energy_service import ensure_all_energy_up_to_date
 from ..services.ewaste_service import WORKFLOW_STATES, is_storage_overdue
 from ..services.greengrade import get_green_metrics_map
 from ..services.predictor import get_maintenance_health_counts
@@ -18,6 +19,7 @@ bp = Blueprint("dashboard", __name__)
 def index():
     """Render overview metrics, Chart.js analytics, and maintenance alerts."""
     today = date.today()
+    ensure_all_energy_up_to_date(today=today)
     month_start = date(today.year, today.month, 1)
     upcoming_cutoff = today + timedelta(days=30)
     last_30 = today - timedelta(days=29)

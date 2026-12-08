@@ -6,11 +6,11 @@ from sqlalchemy import func
 
 from ..models import Asset, EnergyRecord, db
 from ..services.energy_calc import (
-    EMISSION_FACTOR,
     daily_energy,
     generate_daily_records,
     upsert_manual_reading,
 )
+from ..services.energy_service import get_emission_factor
 
 bp = Blueprint("energy", __name__, url_prefix="/energy")
 
@@ -81,7 +81,7 @@ def index():
             "est_daily_kwh": est_daily_kwh,
             "est_daily_co2": est_daily_co2,
             "recorded_days": recorded_days,
-            "emission_factor": EMISSION_FACTOR,
+            "emission_factor": get_emission_factor(),
         },
         today=today,
     )
@@ -147,7 +147,7 @@ def manual_entry():
                 selected_asset_id=asset_raw,
                 form_data=request.form,
                 today=date.today().isoformat(),
-                emission_factor=EMISSION_FACTOR,
+                emission_factor=get_emission_factor(),
             )
 
         record = upsert_manual_reading(asset, record_date, kwh)

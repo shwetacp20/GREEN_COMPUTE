@@ -59,8 +59,8 @@ class Asset(db.Model):
     specifications = db.Column(db.Text)
     purchase_date = db.Column(db.Date, default=date.today)
     expected_life_years = db.Column(db.Integer, default=5)
-    rated_watts = db.Column(db.Float, default=100)
-    daily_hours = db.Column(db.Float, default=6)
+    rated_watts = db.Column(db.Float, nullable=True)
+    daily_hours = db.Column(db.Float, nullable=True)
     status = db.Column(db.String(20), default="Active")  # Active/Repair/E-waste/Disposed
     host_name = db.Column(db.String(100), nullable=True)
     os = db.Column(db.String(80), nullable=True)
@@ -111,6 +111,29 @@ class EnergyRecord(db.Model):
     date = db.Column(db.Date)
     power_consumption = db.Column(db.Float)  # kWh
     carbon_emission = db.Column(db.Float)  # kg CO2
+    source = db.Column(db.String(20), nullable=False, default="estimated")
+    emission_factor_used = db.Column(db.Float, nullable=True)
+    backfilled = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class AppSetting(db.Model):
+    """Admin-managed system settings including grid emission factor."""
+
+    setting_id = db.Column(db.Integer, primary_key=True)
+    emission_factor = db.Column(db.Float, nullable=False, default=0.71)
+    factor_source = db.Column(
+        db.String(150),
+        nullable=False,
+        default="Placeholder (replace with the official CEA value)",
+    )
+    factor_year = db.Column(db.Integer, nullable=False, default=2024)
+    is_placeholder = db.Column(db.Boolean, nullable=False, default=True)
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
 
 
 class Recycler(db.Model):

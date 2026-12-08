@@ -8,7 +8,7 @@ from flask_login import login_required
 from sqlalchemy import func
 
 from ..models import Asset, Department, DisposalRecord, EnergyRecord, Maintenance, db
-from ..services.energy_calc import EMISSION_FACTOR
+from ..services.energy_service import get_emission_factor
 from ..services.ewaste_service import STORAGE_ALERT_DAYS, days_in_storage, is_storage_overdue
 from ..services.greengrade import get_green_metrics_map
 
@@ -278,7 +278,7 @@ def monthly_report():
         start_date=start_date,
         end_date=end_date,
         today=today,
-        emission_factor=EMISSION_FACTOR,
+        emission_factor=get_emission_factor(),
         storage_limit=STORAGE_ALERT_DAYS,
         summary={
             "total_assets": len(all_assets),

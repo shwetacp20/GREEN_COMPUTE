@@ -15,8 +15,12 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy import or_
 from werkzeug.utils import secure_filename
 
-from ..models import Asset, Department, EnergyRecord, Maintenance, db
-from ..services.energy_calc import daily_energy
+from ..models import Asset, Department, Maintenance, db
+from ..services.energy_service import (
+    create_initial_energy_record,
+    ensure_energy_up_to_date,
+    get_energy_series,
+)
 from ..services.greengrade import get_asset_green_metrics, get_green_metrics_map
 from ..services.predictor import get_asset_health_badge
 from .auth import role_required
@@ -40,6 +44,8 @@ ASSET_STATUSES = ["Active", "Repair", "E-waste", "Disposed"]
 
 DESKTOP_TYPES = {"pc", "desktop", "desktop pc", "workstation"}
 LAPTOP_TYPES = {"laptop", "notebook"}
+COMPUTER_POWER_TYPES = DESKTOP_TYPES | LAPTOP_TYPES | {"server"}
+MAX_RATED_WATTS = 10000.0
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 ALLOWED_PIL_FORMATS = {"JPEG", "PNG", "WEBP"}
 
@@ -48,6 +54,18 @@ HEALTH_RECOMMENDATIONS = {
     "Service Soon": "Schedule diagnostic inspection or preventive servicing soon.",
     "Replace": "Evaluate hardware for repair or e-waste transition.",
 }
+
+
+def _typical_power_for_type(asset_type):
+    """Return assumed typical power specs from config for the given asset type."""
+    table = current_app.config.get("TYPICAL_POWER_BY_TYPE", {})
+    if asset_type in table:
+        return table[asset_type]
+    lower = (asset_type or "").strip().lower()
+    for key, vals in table.items():
+        if key.lower() == lower:
+            return vals
+    return {"rated_watts": 100.0, "daily_hours": 6.0}
 
 
 def _classify_computer_kind(asset_type):
@@ -164,7 +182,11 @@ def build_lifecycle_stages(asset):
         {
             "label": "Active",
             "state": active_state,
-            "detail": f"{asset.rated_watts:.0f} W, {asset.daily_hours:.1f} hrs/day",
+            "detail": (
+                f"{asset.rated_watts:.0f} W, {asset.daily_hours:.1f} hrs/day"
+                if asset.rated_watts and asset.daily_hours
+                else "Power rating not set"
+            ),
         },
         {
             "label": "Maintenance",
@@ -293,21 +315,41 @@ def _parse_asset_form(form, asset=None):
         expected_life_years = 5
         errors.append("Expected life must be a whole number.")
 
-    try:
-        rated_watts = float(form.get("rated_watts") or 100)
-        if rated_watts < 0:
-            errors.append("Rated watts cannot be negative.")
-    except ValueError:
-        rated_watts = 100.0
-        errors.append("Rated watts must be a valid number.")
+    typical = _typical_power_for_type(asset_type or "PC")
 
-    try:
-        daily_hours = float(form.get("daily_hours") or 6)
-        if not 0 <= daily_hours <= 24:
-            errors.append("Daily hours must be between 0 and 24.")
-    except ValueError:
-        daily_hours = 6.0
-        errors.append("Daily hours must be a valid number.")
+    if "rated_watts" in form:
+        watts_raw = form.get("rated_watts", "").strip()
+        if not watts_raw:
+            rated_watts = None
+            errors.append("Rated power (Watts) is required and must be greater than 0.")
+        else:
+            try:
+                rated_watts = float(watts_raw)
+                if rated_watts <= 0 or rated_watts > MAX_RATED_WATTS:
+                    errors.append(
+                        f"Rated power (Watts) must be greater than 0 and at most {int(MAX_RATED_WATTS)}."
+                    )
+            except ValueError:
+                rated_watts = None
+                errors.append("Rated watts must be a valid number.")
+    else:
+        rated_watts = asset.rated_watts if asset is not None else typical["rated_watts"]
+
+    if "daily_hours" in form:
+        hours_raw = form.get("daily_hours", "").strip()
+        if not hours_raw:
+            daily_hours = None
+            errors.append("Daily usage (Hours) is required and must be greater than 0.")
+        else:
+            try:
+                daily_hours = float(hours_raw)
+                if daily_hours <= 0 or daily_hours > 24:
+                    errors.append("Daily usage (Hours) must be greater than 0 and at most 24.")
+            except ValueError:
+                daily_hours = None
+                errors.append("Daily hours must be a valid number.")
+    else:
+        daily_hours = asset.daily_hours if asset is not None else typical["daily_hours"]
 
     if errors:
         return errors, None
@@ -474,6 +516,8 @@ def create_asset():
                 departments=departments,
                 asset_types=ASSET_TYPES,
                 statuses=ASSET_STATUSES,
+                typical_power_map=current_app.config.get("TYPICAL_POWER_BY_TYPE", {}),
+                computer_power_types=sorted(COMPUTER_POWER_TYPES),
                 today=date.today().isoformat(),
             )
 
@@ -483,6 +527,7 @@ def create_asset():
         db.session.flush()
         if clean_name:
             _save_asset_photo(asset, photo_file, clean_name)
+        create_initial_energy_record(asset, today=date.today(), commit=False)
         db.session.commit()
         flash(f"Asset '{asset.asset_name}' registered.", "success")
         return redirect(url_for("assets.detail_asset", asset_id=asset.asset_id))
@@ -494,6 +539,8 @@ def create_asset():
         departments=departments,
         asset_types=ASSET_TYPES,
         statuses=ASSET_STATUSES,
+        typical_power_map=current_app.config.get("TYPICAL_POWER_BY_TYPE", {}),
+        computer_power_types=sorted(COMPUTER_POWER_TYPES),
         today=date.today().isoformat(),
     )
 
@@ -504,9 +551,12 @@ def detail_asset(asset_id):
     """Display 3-column asset detail view with specs, Green-Grade, prediction, chart, and action log."""
     asset = db.get_or_404(Asset, asset_id)
     today = date.today()
+    ensure_energy_up_to_date(asset, today=today)
     lifecycle = build_lifecycle_stages(asset)
     green_report = get_asset_green_metrics(asset, today=today)
-    est_kwh, est_co2 = daily_energy(asset)
+    asset_energy_chart = get_energy_series(asset, days=30, today=today)
+    est_kwh = asset_energy_chart["baseline_kwh"]
+    est_co2 = asset_energy_chart["baseline_co2"]
     maintenance_logs = (
         Maintenance.query.filter_by(asset_id=asset.asset_id)
         .order_by(Maintenance.maint_date.desc(), Maintenance.maint_id.desc())
@@ -523,25 +573,6 @@ def detail_asset(asset_id):
         remaining_life = f"{rem_years} years" if rem_years > 0 else "Past expected life"
     else:
         remaining_life = "—"
-
-    energy_rows = (
-        EnergyRecord.query.filter_by(asset_id=asset.asset_id)
-        .order_by(EnergyRecord.date.desc())
-        .limit(30)
-        .all()
-    )
-    energy_rows.reverse()
-    energy_source = (
-        "metered"
-        if any(getattr(r, "source", None) == "metered" for r in energy_rows)
-        else "estimated"
-    )
-    asset_energy_chart = {
-        "dates": [r.date.isoformat() for r in energy_rows if r.date],
-        "kwh": [round(float(r.power_consumption or 0), 3) for r in energy_rows if r.date],
-        "co2": [round(float(r.carbon_emission or 0), 3) for r in energy_rows if r.date],
-        "source": energy_source,
-    }
 
     action_log = _build_action_log(asset, maintenance_logs)
 
@@ -586,6 +617,8 @@ def edit_asset(asset_id):
                 departments=departments,
                 asset_types=ASSET_TYPES,
                 statuses=ASSET_STATUSES,
+                typical_power_map=current_app.config.get("TYPICAL_POWER_BY_TYPE", {}),
+                computer_power_types=sorted(COMPUTER_POWER_TYPES),
                 today=date.today().isoformat(),
             )
 
@@ -603,6 +636,8 @@ def edit_asset(asset_id):
         departments=departments,
         asset_types=ASSET_TYPES,
         statuses=ASSET_STATUSES,
+        typical_power_map=current_app.config.get("TYPICAL_POWER_BY_TYPE", {}),
+        computer_power_types=sorted(COMPUTER_POWER_TYPES),
         today=date.today().isoformat(),
     )
 
