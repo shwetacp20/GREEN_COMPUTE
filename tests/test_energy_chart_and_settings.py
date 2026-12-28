@@ -1,13 +1,18 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from app.models import AppSetting, Asset, Department, DisposalRecord, EnergyRecord, db
 from app.services.energy_calc import generate_daily_records, upsert_manual_reading
 from app.services.energy_service import (
     backfill_energy_records,
     ensure_energy_up_to_date,
+    get_dashboard_energy_series,
     get_energy_series,
 )
 from tests.conftest import login_as
+
+
+def _utc_on(d):
+    return datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc)
 
 
 def test_asset_with_no_records_shows_projected_series_and_matching_card(app, client):
@@ -248,6 +253,7 @@ def test_record_energy_cli_is_idempotent_and_backfill_never_overwrites(app):
             rated_watts=100.0,
             daily_hours=5.0,
             status="Active",
+            created_at=_utc_on(today - timedelta(days=15)),
         )
         no_specs = Asset(
             asset_name="AUDIT-NOSPECS",
@@ -337,6 +343,7 @@ def test_realistic_backfill_weekend_lower_repeatable_and_simulated_label(app, cl
             rated_watts=200.0,
             daily_hours=5.0,  # baseline = 1.0 kWh
             status="Active",
+            created_at=_utc_on(ref_end - timedelta(days=13)),
         )
         db.session.add(asset)
         db.session.commit()
@@ -404,6 +411,7 @@ def test_realistic_backfill_weekend_lower_repeatable_and_simulated_label(app, cl
             rated_watts=200.0,
             daily_hours=5.0,
             status="Active",
+            created_at=_utc_on(date.today() - timedelta(days=10)),
         )
         db.session.add(recent_asset)
         db.session.commit()
@@ -456,6 +464,7 @@ def test_new_asset_gets_todays_row_and_zero_row_asset_catches_up_on_load(app, cl
             dept_id=did,
             type="PC",
             purchase_date=today - timedelta(days=4),
+            created_at=_utc_on(today - timedelta(days=4)),
             rated_watts=100.0,
             daily_hours=5.0,
             status="Active",
@@ -490,6 +499,7 @@ def test_ensure_energy_up_to_date_fills_gaps_once_and_stops_at_retirement(app):
             dept_id=did,
             type="PC",
             purchase_date=ref_today - timedelta(days=10),
+            created_at=_utc_on(ref_today - timedelta(days=10)),
             rated_watts=200.0,
             daily_hours=5.0,
             status="Active",
@@ -500,6 +510,7 @@ def test_ensure_energy_up_to_date_fills_gaps_once_and_stops_at_retirement(app):
             dept_id=did,
             type="Server",
             purchase_date=ref_today - timedelta(days=6),
+            created_at=_utc_on(ref_today - timedelta(days=6)),
             rated_watts=100.0,
             daily_hours=24.0,
             status="Active",
@@ -510,6 +521,7 @@ def test_ensure_energy_up_to_date_fills_gaps_once_and_stops_at_retirement(app):
             dept_id=did,
             type="PC",
             purchase_date=ref_today - timedelta(days=10),
+            created_at=_utc_on(ref_today - timedelta(days=10)),
             rated_watts=150.0,
             daily_hours=6.0,
             status="Disposed",
@@ -556,3 +568,166 @@ def test_ensure_energy_up_to_date_fills_gaps_once_and_stops_at_retirement(app):
         ]
         assert max(retired_dates) == ref_today - timedelta(days=4)
         assert min(retired_dates) == ref_today - timedelta(days=10)
+
+
+def test_catchup_respects_created_at_and_max_days(app):
+    ref_today = date(2026, 12, 8)
+    with app.app_context():
+        did = Department.query.first().dept_id
+
+        # Purchased 200 days ago, but created_at only 3 days ago -> starts at created_at
+        recent_created = Asset(
+            asset_name="RECENT-CREATED-PC",
+            dept_id=did,
+            type="PC",
+            purchase_date=ref_today - timedelta(days=200),
+            created_at=_utc_on(ref_today - timedelta(days=3)),
+            rated_watts=150.0,
+            daily_hours=6.0,
+            status="Active",
+        )
+        # Created 60 days ago -> capped by ENERGY_BACKFILL_MAX_DAYS (30)
+        old_created = Asset(
+            asset_name="OLD-CREATED-PC",
+            dept_id=did,
+            type="PC",
+            purchase_date=ref_today - timedelta(days=200),
+            created_at=_utc_on(ref_today - timedelta(days=60)),
+            rated_watts=150.0,
+            daily_hours=6.0,
+            status="Active",
+        )
+        db.session.add_all([recent_created, old_created])
+        db.session.commit()
+
+        assert ensure_energy_up_to_date(recent_created, today=ref_today) == 4
+        r_dates = [r.date for r in EnergyRecord.query.filter_by(asset_id=recent_created.asset_id)]
+        assert min(r_dates) == ref_today - timedelta(days=3)
+
+        app.config["ENERGY_BACKFILL_MAX_DAYS"] = 30
+        assert ensure_energy_up_to_date(old_created, today=ref_today) == 30
+        o_dates = [r.date for r in EnergyRecord.query.filter_by(asset_id=old_created.asset_id)]
+        assert len(o_dates) == 30
+        assert min(o_dates) == ref_today - timedelta(days=29)
+
+
+def test_cleanup_energy_cli_deletes_only_old_backfilled_rows(app):
+    runner = app.test_cli_runner()
+    today = date.today()
+
+    with app.app_context():
+        asset = Asset.query.filter_by(status="Active").first()
+        aid = asset.asset_id
+        # Old backfilled row (>90d) -> SHOULD be deleted
+        old_bf = EnergyRecord(
+            asset_id=aid,
+            date=today - timedelta(days=120),
+            power_consumption=1.0,
+            carbon_emission=0.71,
+            source="estimated",
+            emission_factor_used=0.71,
+            backfilled=True,
+        )
+        # Old direct/non-backfilled row (>90d) -> MUST NOT be deleted
+        old_real = EnergyRecord(
+            asset_id=aid,
+            date=today - timedelta(days=121),
+            power_consumption=1.0,
+            carbon_emission=0.71,
+            source="estimated",
+            emission_factor_used=0.71,
+            backfilled=False,
+        )
+        # Recent backfilled row (<90d) -> MUST NOT be deleted
+        recent_bf = EnergyRecord(
+            asset_id=aid,
+            date=today - timedelta(days=10),
+            power_consumption=1.0,
+            carbon_emission=0.71,
+            source="estimated",
+            emission_factor_used=0.71,
+            backfilled=True,
+        )
+        db.session.add_all([old_bf, old_real, recent_bf])
+        db.session.commit()
+        old_bf_id = old_bf.energy_id
+        old_real_id = old_real.energy_id
+        recent_bf_id = recent_bf.energy_id
+
+    # Cancelled confirmation keeps everything
+    cancel_res = runner.invoke(
+        args=["cleanup-energy", "--older-than-days", "90", "--backfilled-only"],
+        input="n\n",
+    )
+    assert cancel_res.exit_code == 0
+    assert "Found 1 backfilled energy row(s)" in cancel_res.output
+    with app.app_context():
+        assert db.session.get(EnergyRecord, old_bf_id) is not None
+
+    # Confirmed deletion removes ONLY old backfilled row
+    ok_res = runner.invoke(
+        args=["cleanup-energy", "--older-than-days", "90", "--backfilled-only"],
+        input="y\n",
+    )
+    assert ok_res.exit_code == 0
+    assert "Deleted 1 backfilled energy row(s)" in ok_res.output
+    with app.app_context():
+        assert db.session.get(EnergyRecord, old_bf_id) is None
+        assert db.session.get(EnergyRecord, old_real_id) is not None
+        assert db.session.get(EnergyRecord, recent_bf_id) is not None
+
+
+def test_dashboard_chart_default_30d_weekly_12m_reporting_incomplete_and_co2_factor(app, client):
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
+    today = date.today()
+
+    # 1. Default endpoint returns 30d window
+    default_json = client.get("/api/energy-trend").get_json()
+    assert default_json["range"] == "30d"
+    assert len(default_json["dates"]) == 30
+    assert default_json["kwh_axis_label"] == "kWh per day"
+    assert default_json["incomplete_today"] is False
+    assert all(c >= 10 for c in default_json["assets_reporting"])
+    assert default_json["avg_kwh"][0] == round(
+        default_json["kwh"][0] / default_json["assets_reporting"][0], 3
+    )
+
+    # 2. 12m range aggregates to weekly totals and labels "kWh per week"
+    weekly_json = client.get("/api/energy-trend?range=12m").get_json()
+    assert weekly_json["range"] == "12m"
+    assert weekly_json["period_unit"] == "week"
+    assert weekly_json["kwh_axis_label"] == "kWh per week"
+    assert len(weekly_json["dates"]) < 90  # weekly buckets vs 90 daily points
+
+    # 3. Carbon uses each row's emission_factor_used, and missing today's row triggers incomplete_today
+    with app.app_context():
+        dept = Department.query.first()
+        # Add an Active asset with NO row for today -> makes today incomplete
+        new_active = Asset(
+            asset_name="INCOMPLETE-DAY-PC",
+            dept_id=dept.dept_id,
+            type="PC",
+            rated_watts=100.0,
+            daily_hours=5.0,
+            status="Active",
+            created_at=_utc_on(today),
+        )
+        db.session.add(new_active)
+        db.session.flush()
+
+        # Override one yesterday record's emission_factor_used to a custom factor (0.5)
+        yday = today - timedelta(days=1)
+        y_rec = EnergyRecord.query.filter_by(date=yday).first()
+        old_factor_used = y_rec.emission_factor_used or 0.71
+        delta_co2 = round(float(y_rec.power_consumption) * (0.5 - float(old_factor_used)), 2)
+        y_rec.emission_factor_used = 0.5
+        db.session.commit()
+
+        before_yday_co2 = default_json["co2"][-2]
+
+    after_json = client.get("/api/energy-trend").get_json()
+    assert after_json["incomplete_today"] is True
+    assert today.isoformat() not in after_json["dates"]
+    assert after_json["dates"][-1] == (today - timedelta(days=1)).isoformat()
+    # Yesterday's CO2 reflects the modified emission_factor_used
+    assert abs(after_json["co2"][-1] - (before_yday_co2 + delta_co2)) <= 0.05

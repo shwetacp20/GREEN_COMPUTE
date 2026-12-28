@@ -1,9 +1,18 @@
+from pathlib import Path
+import sys
+
 import click
 from flask.cli import with_appcontext
 
 from .models import User, db
 from .services.energy_calc import generate_daily_records
-from .services.energy_service import audit_energy_assets, backfill_energy_records
+from .services.energy_service import (
+    audit_energy_assets,
+    backfill_energy_records,
+    cleanup_energy_records,
+    count_cleanup_energy_records,
+)
+from .services.predictor import reload_model
 
 
 @click.command("create-admin")
@@ -79,3 +88,55 @@ def backfill_energy_command(days, missing_only):
         raise click.ClickException("--days must be greater than 0.")
     created = backfill_energy_records(days=days, missing_only=missing_only)
     click.echo(f"Backfilled {created} estimated energy record(s) (backfilled=True).")
+
+
+@click.command("cleanup-energy")
+@click.option(
+    "--older-than-days",
+    default=90,
+    show_default=True,
+    type=int,
+    help="Delete backfilled rows strictly older than this many days.",
+)
+@click.option(
+    "--backfilled-only",
+    is_flag=True,
+    default=True,
+    help="Restrict deletion strictly to rows where backfilled=True.",
+)
+@with_appcontext
+def cleanup_energy_command(older_than_days, backfilled_only):
+    """Delete old backfilled energy rows after printing the count and confirming."""
+    if older_than_days < 0:
+        raise click.ClickException("--older-than-days must be non-negative.")
+    cutoff, count = count_cleanup_energy_records(older_than_days=older_than_days)
+    click.echo(
+        f"Found {count} backfilled energy row(s) older than {cutoff.isoformat()} "
+        f"(>{older_than_days} days)."
+    )
+    if count == 0:
+        return
+    if not click.confirm(f"Delete {count} backfilled energy row(s)?", default=False):
+        click.echo("Cleanup cancelled. No rows deleted.")
+        return
+    deleted = cleanup_energy_records(
+        older_than_days=older_than_days, backfilled_only=backfilled_only
+    )
+    click.echo(f"Deleted {deleted} backfilled energy row(s).")
+
+
+@click.command("train-models")
+@with_appcontext
+def train_models_command():
+    """Generate synthetic dataset if missing, train/compare models, and reload predictor."""
+    root_dir = str(Path(__file__).resolve().parents[1])
+    if root_dir not in sys.path:
+        sys.path.insert(0, root_dir)
+    from ml.train import train_and_evaluate
+
+    bundle = train_and_evaluate()
+    reload_model()
+    click.echo(
+        f"Trained {bundle['name']} on {bundle['rows']} synthetic rows "
+        f"(saved ml/model.joblib and docs/model_results.md)."
+    )

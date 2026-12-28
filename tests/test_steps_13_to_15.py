@@ -51,7 +51,7 @@ def test_dashboard_json_endpoints_require_login_and_return_expected_schemas(clie
 
     login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
 
-    energy = client.get("/api/energy-trend").get_json()
+    energy = client.get("/api/energy-trend?range=90d").get_json()
     assert len(energy["dates"]) == 90
     assert len(energy["kwh"]) == 90
     assert len(energy["co2"]) == 90

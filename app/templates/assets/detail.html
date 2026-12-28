@@ -154,9 +154,14 @@
     <section class="card">
       <div class="page-header" style="margin-bottom: 0.65rem;">
         <h2 style="margin: 0;">Predictive Maintenance</h2>
-        <span class="badge {{ health_badge.css_class }}">Health: {{ health_badge.label }}</span>
+        <div class="actions-row" style="gap: 0.35rem;">
+          <span class="badge {{ health_badge.css_class }}">Health: {{ health_badge.label }}</span>
+          {% if health_badge.confidence_pct is not none %}
+            <span class="badge badge-staff">{{ health_badge.confidence_pct }}% confidence</span>
+          {% endif %}
+        </div>
       </div>
-      <div class="spec-list" style="margin-bottom: 0.75rem;">
+      <div class="spec-list" style="margin-bottom: 0.65rem;">
         <div class="spec-row">
           <span>Remaining Lifespan</span>
           <strong>{{ remaining_life }}</strong>
@@ -166,7 +171,25 @@
           <strong>{{ health_badge.last_service.isoformat() if health_badge.last_service else 'None logged' }}</strong>
         </div>
       </div>
-      <p class="subtitle" style="margin-bottom: 0.85rem;">{{ recommendation }}</p>
+      {% if health_badge.reasons %}
+        <ul style="margin: 0 0 0.65rem 1.1rem; padding: 0; font-size: 12px; color: var(--text-muted); line-height: 1.45;">
+          {% for reason in health_badge.reasons %}
+            <li>{{ reason }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      <p class="subtitle" style="margin-bottom: 0.45rem; font-size: 12.5px;">
+        <strong>Suggestion:</strong> {{ recommendation }}
+      </p>
+      <p class="subtitle" style="margin-bottom: 0.75rem; font-size: 11px;">
+        {% if health_badge.source == 'model' %}
+          Predicted by model trained on synthetic data (estimate only).
+        {% elif health_badge.source == 'rule' %}
+          Rule-based estimate (suggestion only).
+        {% else %}
+          Asset is {{ asset.status }}; maintenance estimate disabled.
+        {% endif %}
+      </p>
       <a class="btn btn-primary" href="{{ url_for('maintenance.log_maintenance', asset_id=asset.asset_id) }}" style="width: 100%;">Add Maintenance Log</a>
     </section>
   </div>

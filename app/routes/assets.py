@@ -481,6 +481,7 @@ def list_assets():
     ]
     all_types = sorted(set(ASSET_TYPES) | set(db_types))
     green_grades = get_green_metrics_map(assets)
+    predictions = {a.asset_id: get_asset_health_badge(a, a.maintenance) for a in assets}
 
     return render_template(
         "assets/list.html",
@@ -489,6 +490,7 @@ def list_assets():
         asset_types=all_types,
         statuses=ASSET_STATUSES,
         green_grades=green_grades,
+        predictions=predictions,
         filters={"q": q, "dept_id": dept_id, "type": asset_type, "status": status},
     )
 

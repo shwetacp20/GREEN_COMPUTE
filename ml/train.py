@@ -1,196 +1,76 @@
-"""Generate synthetic maintenance data, train/compare 3 models, and save the best model."""
-
-from pathlib import Path
-
-import joblib
-import numpy as np
-import pandas as pd
+"""Train and compare maintenance-risk models. Run from the project root:
+    python ml/generate_data.py
+    python ml/train.py
+Outputs: ml/model.joblib, docs/model_results.md
+"""
+import json, os, datetime
+import joblib, numpy as np, pandas as pd
+from sklearn.model_selection import train_test_split, cross_val_score, StratifiedKFold
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import (
-    accuracy_score,
-    classification_report,
-    confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-)
-from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
+from sklearn.svm import SVC
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import (accuracy_score, precision_recall_fscore_support,
+                             confusion_matrix, classification_report)
+import sklearn, warnings
+warnings.filterwarnings("ignore", category=FutureWarning)
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
-DATA_PATH = ROOT_DIR / "ml" / "data" / "maintenance.csv"
-MODEL_PATH = ROOT_DIR / "ml" / "model.joblib"
-RESULTS_PATH = ROOT_DIR / "docs" / "model_results.md"
-LABELS = ["Healthy", "Service Soon", "Replace"]
 FEATURES = ["age_years", "usage_hours", "days_since_service", "past_issues"]
+CLASSES = ["Healthy", "Service Soon", "Replace"]
 
+df = pd.read_csv("ml/data/maintenance.csv")
+X, y = df[FEATURES], df["label"]
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
 
-def generate_synthetic_dataset(n_rows=3000, seed=42):
-    """Generate a noisy synthetic maintenance dataset of ~3000 rows."""
-    rng = np.random.default_rng(seed)
+models = {
+    "Random Forest": RandomForestClassifier(n_estimators=200, max_depth=8, random_state=42),
+    "Decision Tree": DecisionTreeClassifier(max_depth=5, random_state=42),
+    "SVM (RBF)": make_pipeline(StandardScaler(), SVC(probability=True, random_state=42)),
+    "Logistic Regression": make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)),
+}
 
-    age_years = np.round(rng.uniform(0.1, 8.5, size=n_rows), 2)
-    usage_hours = np.round(rng.uniform(0.0, 3650.0, size=n_rows), 1)
-    days_since_service = rng.integers(1, 501, size=n_rows)
-    past_issues = rng.choice(
-        [0, 1, 2, 3, 4, 5, 6, 7],
-        size=n_rows,
-        p=[0.26, 0.24, 0.18, 0.12, 0.08, 0.06, 0.04, 0.02],
-    )
+# Rule baseline: what the app does without a model (no service in 180+ days -> Service Soon)
+rule_pred = np.where(Xte["days_since_service"] > 180, "Service Soon", "Healthy")
 
-    labels = []
-    for age, usage, days, issues in zip(age_years, usage_hours, days_since_service, past_issues):
-        # Mild jitter around decision thresholds + label noise below
-        eff_age = age + rng.normal(0.0, 0.20)
-        eff_days = days + rng.normal(0.0, 6.0)
+def metrics(true, pred):
+    p, r, f, _ = precision_recall_fscore_support(true, pred, average="macro", zero_division=0)
+    return accuracy_score(true, pred), p, r, f
 
-        if eff_age >= 5.5 or issues >= 5 or (eff_age >= 4.5 and issues >= 3 and usage >= 2400):
-            base = "Replace"
-        elif eff_days > 180 or issues >= 2 or (eff_age >= 3.2 and usage >= 2200):
-            base = "Service Soon"
-        else:
-            base = "Healthy"
+rows, fitted = [], {}
+cv = StratifiedKFold(5, shuffle=True, random_state=42)
+for name, m in models.items():
+    cvs = cross_val_score(m, Xtr, ytr, cv=cv, scoring="f1_macro")
+    m.fit(Xtr, ytr); pred = m.predict(Xte); fitted[name] = (m, pred)
+    a, p, r, f = metrics(yte, pred)
+    rows.append((name, a, p, r, f, cvs.mean(), cvs.std()))
+a, p, r, f = metrics(yte, rule_pred)
+rows.append(("Rule baseline (180 days)", a, p, r, f, float("nan"), float("nan")))
 
-        # Inject ~7% label noise so classes are not perfectly separable
-        if rng.random() < 0.07:
-            other = [lbl for lbl in LABELS if lbl != base]
-            base = str(rng.choice(other))
-        labels.append(base)
+res = pd.DataFrame(rows, columns=["Model", "Accuracy", "Precision", "Recall", "F1", "CV F1 mean", "CV F1 std"])
+best_name = res[res.Model.isin(models)].sort_values("F1", ascending=False).iloc[0].Model
+best, best_pred = fitted[best_name]
 
-    df = pd.DataFrame(
-        {
-            "age_years": age_years,
-            "usage_hours": usage_hours,
-            "days_since_service": days_since_service,
-            "past_issues": past_issues,
-            "label": labels,
-        }
-    )
-    DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(DATA_PATH, index=False)
-    return df
+os.makedirs("docs", exist_ok=True)
+joblib.dump({"model": best, "features": FEATURES, "classes": list(best.classes_),
+             "trained_on": str(datetime.date.today()), "rows": int(len(df)),
+             "sklearn": sklearn.__version__, "name": best_name, "data": "synthetic"},
+            "ml/model.joblib")
 
-
-def format_confusion_matrix_md(cm):
-    """Format a 3x3 confusion matrix as a Markdown table."""
-    header = "| Actual \\ Predicted | " + " | ".join(LABELS) + " |"
-    sep = "| --- | " + " | ".join("---:" for _ in LABELS) + " |"
-    rows = [header, sep]
-    for i, actual_lbl in enumerate(LABELS):
-        vals = " | ".join(str(int(cm[i, j])) for j in range(len(LABELS)))
-        rows.append(f"| **{actual_lbl}** | {vals} |")
-    return "\n".join(rows)
-
-
-def train_and_evaluate():
-    """Train Random Forest, Decision Tree, and SVM, save results & best model."""
-    df = generate_synthetic_dataset(n_rows=3000, seed=42)
-    X = df[FEATURES]
-    y = df["label"]
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, stratify=y, random_state=42
-    )
-
-    candidates = {
-        "Random Forest": RandomForestClassifier(n_estimators=200, random_state=42),
-        "Decision Tree": DecisionTreeClassifier(max_depth=8, random_state=42),
-        "SVM (RBF)": Pipeline(
-            [
-                ("scaler", StandardScaler()),
-                ("svm", SVC(kernel="rbf", C=1.5, random_state=42)),
-            ]
-        ),
-    }
-
-    results = []
-    best_name = None
-    best_model = None
-    best_score = (-1.0, -1.0)
-
-    for name, estimator in candidates.items():
-        estimator.fit(X_train, y_train)
-        preds = estimator.predict(X_test)
-        acc = accuracy_score(y_test, preds)
-        prec = precision_score(y_test, preds, average="weighted", zero_division=0)
-        rec = recall_score(y_test, preds, average="weighted", zero_division=0)
-        f1 = f1_score(y_test, preds, average="weighted", zero_division=0)
-        cm = confusion_matrix(y_test, preds, labels=LABELS)
-        report = classification_report(y_test, preds, labels=LABELS, zero_division=0)
-
-        results.append(
-            {
-                "name": name,
-                "accuracy": acc,
-                "precision": prec,
-                "recall": rec,
-                "f1": f1,
-                "cm": cm,
-                "report": report,
-            }
-        )
-        if (f1, acc) > best_score:
-            best_score = (f1, acc)
-            best_name = name
-            best_model = estimator
-
-    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(best_model, MODEL_PATH)
-
-    RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    dist = df["label"].value_counts().to_dict()
-    lines = [
-        "# Predictive Maintenance Model Comparison",
-        "",
-        "## Dataset Summary",
-        "",
-        "- **Data source:** 100% synthetic dataset generated in `ml/data/maintenance.csv` with threshold jitter and ~7% label noise (no real lab logs were mixed into the training CSV).",
-        f"- **Rows:** {len(df)} (80% stratified train: {len(X_train)}, 20% stratified test: {len(X_test)})",
-        f"- **Features:** `{', '.join(FEATURES)}`",
-        f"- **Class counts:** Healthy={dist.get('Healthy', 0)}, Service Soon={dist.get('Service Soon', 0)}, Replace={dist.get('Replace', 0)}",
-        "",
-        "## Model Comparison (Test Set)",
-        "",
-        "| Model | Accuracy | Precision (Weighted) | Recall (Weighted) | F1-Score (Weighted) |",
-        "| --- | ---: | ---: | ---: | ---: |",
-    ]
-    for r in results:
-        lines.append(
-            f"| {r['name']} | {r['accuracy']:.4f} | {r['precision']:.4f} | {r['recall']:.4f} | {r['f1']:.4f} |"
-        )
-
-    lines.extend(
-        [
-            "",
-            f"**Best model saved to `ml/model.joblib`:** `{best_name}` (F1={best_score[0]:.4f}, Accuracy={best_score[1]:.4f})",
-            "",
-            "## Per-Model Confusion Matrices & Classification Reports",
-            "",
-        ]
-    )
-
-    for r in results:
-        lines.extend(
-            [
-                f"### {r['name']}",
-                "",
-                format_confusion_matrix_md(r["cm"]),
-                "",
-                "```text",
-                r["report"].strip(),
-                "```",
-                "",
-            ]
-        )
-
-    RESULTS_PATH.write_text("\n".join(lines), encoding="utf-8")
-    print(f"Saved {len(df)} rows to {DATA_PATH}")
-    print(f"Best model: {best_name} (F1={best_score[0]:.4f}, Acc={best_score[1]:.4f}) -> {MODEL_PATH}")
-    print(f"Results written to {RESULTS_PATH}")
-
-
-if __name__ == "__main__":
-    train_and_evaluate()
+cm = confusion_matrix(yte, best_pred, labels=CLASSES)
+md = ["# Model results (SYNTHETIC training data)\n",
+      f"Trained {datetime.date.today()} on {len(df)} rows; 80/20 stratified split; "
+      "macro-averaged precision, recall and F1; 5-fold CV on the training part.\n",
+      res.round(3).to_markdown(index=False), f"\n**Best model:** {best_name}\n",
+      "## Confusion matrix (rows = true, columns = predicted)\n",
+      pd.DataFrame(cm, index=CLASSES, columns=CLASSES).to_markdown(),
+      "\n## Per-class report\n", "```\n" + classification_report(yte, best_pred, zero_division=0) + "```\n"]
+if hasattr(best, "feature_importances_"):
+    imp = pd.Series(best.feature_importances_, index=FEATURES).sort_values(ascending=False)
+    md += ["## Feature importance\n", imp.round(3).to_frame("importance").to_markdown(), "\n"]
+md.append("**Limitation:** labels were generated from rules plus noise, not real failures, so these "
+          "scores show the pipeline works, not accuracy on real hardware failures.\n")
+open("docs/model_results.md", "w", encoding="utf8").write("\n".join(md))
+print(res.round(3).to_string(index=False)); print("\nBest:", best_name)
+print(pd.DataFrame(cm, index=CLASSES, columns=CLASSES))

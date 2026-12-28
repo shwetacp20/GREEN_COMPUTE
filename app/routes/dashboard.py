@@ -1,14 +1,20 @@
 from datetime import date, timedelta
 
-from flask import Blueprint, jsonify, render_template
+from flask import Blueprint, jsonify, render_template, request
 from flask_login import login_required
 from sqlalchemy import func
 
 from ..models import Asset, Department, DisposalRecord, EnergyRecord, Maintenance, db
-from ..services.energy_service import ensure_all_energy_up_to_date
+from ..services.energy_service import (
+    ensure_all_energy_up_to_date,
+    get_dashboard_energy_series,
+)
 from ..services.ewaste_service import WORKFLOW_STATES, is_storage_overdue
 from ..services.greengrade import get_green_metrics_map
-from ..services.predictor import get_maintenance_health_counts
+from ..services.predictor import (
+    get_dashboard_attention_data,
+    get_maintenance_health_counts,
+)
 
 bp = Blueprint("dashboard", __name__)
 
@@ -83,6 +89,8 @@ def index():
     ewaste_storage_alerts = sum(
         1 for r in disposal_records if is_storage_overdue(r, today=today)
     )
+    all_assets = Asset.query.order_by(Asset.asset_id.asc()).all()
+    pred_counts, needs_attention = get_dashboard_attention_data(all_assets, today=today)
 
     return render_template(
         "dashboard/index.html",
@@ -101,6 +109,8 @@ def index():
             "items_in_storage": items_in_storage,
             "ewaste_storage_alerts": ewaste_storage_alerts,
         },
+        pred_counts=pred_counts,
+        needs_attention=needs_attention,
         overdue_maintenance=overdue_maintenance,
         upcoming_maintenance=upcoming_maintenance,
         open_repairs=open_repairs,
@@ -111,25 +121,16 @@ def index():
 @bp.route("/api/energy-trend")
 @login_required
 def api_energy_trend():
-    """Return daily energy (kWh) and carbon (kg CO2) totals for Chart.js."""
-    rows = (
-        db.session.query(
-            EnergyRecord.date,
-            func.coalesce(func.sum(EnergyRecord.power_consumption), 0.0),
-            func.coalesce(func.sum(EnergyRecord.carbon_emission), 0.0),
-        )
-        .filter(EnergyRecord.date.isnot(None))
-        .group_by(EnergyRecord.date)
-        .order_by(EnergyRecord.date.asc())
-        .all()
-    )
-    return jsonify(
-        {
-            "dates": [d.isoformat() for d, _, _ in rows],
-            "kwh": [round(float(kwh), 2) for _, kwh, _ in rows],
-            "co2": [round(float(co2), 2) for _, _, co2 in rows],
-        }
-    )
+    """Return dashboard energy & carbon series for the requested range (default 30d)."""
+    range_param = request.args.get("range", "30d")
+    days_raw = request.args.get("days")
+    days_val = None
+    if days_raw:
+        try:
+            days_val = int(days_raw)
+        except ValueError:
+            days_val = None
+    return jsonify(get_dashboard_energy_series(range_key=range_param, days=days_val))
 
 
 @bp.route("/api/green-grade-distribution")

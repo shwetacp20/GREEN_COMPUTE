@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}AI Models | Green-Compute{% endblock %}
+{% block page_title %}AI Models{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <p class="subtitle" style="margin: 0;">
+    Predictive maintenance model metadata and evaluation (estimates trained on synthetic data)
+  </p>
+  <form method="post" action="{{ url_for('models.retrain') }}">
+    <button class="btn btn-primary" type="submit">Retrain Models</button>
+  </form>
+</div>
+
+<section class="card">
+  <h2>Active Model Summary</h2>
+  {% if bundle %}
+    <div class="meta-list">
+      <div class="meta-item">
+        <span>Model Name</span>
+        <strong>{{ bundle.name }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Training Date</span>
+        <strong>{{ bundle.trained_on }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Dataset Rows</span>
+        <strong>{{ bundle.rows }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Data Type</span>
+        <strong><span class="badge badge-info">{{ bundle.data }}</span></strong>
+      </div>
+      <div class="meta-item">
+        <span>scikit-learn</span>
+        <strong>{{ bundle.sklearn }}</strong>
+      </div>
+      <div class="meta-item">
+        <span>Features</span>
+        <strong>{{ bundle.features | join(', ') }}</strong>
+      </div>
+    </div>
+    <p class="subtitle" style="margin-top: 0.75rem; margin-bottom: 0; font-size: 12px;">
+      Predictions are maintenance estimates/suggestions trained on <strong>{{ bundle.data }}</strong> data (rules plus noise), not real hardware failure logs.
+    </p>
+  {% else %}
+    <p class="empty-state">No trained model bundle found at <code>ml/model.joblib</code>. Click "Retrain Models" or run <code>flask train-models</code>.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Model Comparison (Test Set)</h2>
+  {% if comp_headers and comp_rows %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            {% for h in comp_headers %}
+              <th>{{ h }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in comp_rows %}
+            <tr>
+              {% for cell in row %}
+                <td>{% if loop.first %}<strong>{{ cell }}</strong>{% else %}{{ cell }}{% endif %}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No evaluation results found in <code>docs/model_results.md</code>.</p>
+  {% endif %}
+</section>
+
+{% if matrices %}
+  <section class="card">
+    <h2>Confusion Matrices</h2>
+    <div class="grid-2">
+      {% for m in matrices %}
+        <div style="border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem;">
+          <h3 style="margin-top: 0; margin-bottom: 0.5rem;">{{ m.name }}</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  {% for h in m.headers %}
+                    <th>{{ h }}</th>
+                  {% endfor %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in m.rows %}
+                  <tr>
+                    {% for cell in row %}
+                      <td>{% if loop.first %}<strong>{{ cell }}</strong>{% else %}{{ cell }}{% endif %}</td>
+                    {% endfor %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+{% endblock %}

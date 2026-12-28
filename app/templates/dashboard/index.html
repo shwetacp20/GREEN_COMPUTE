@@ -76,9 +76,37 @@
 
 <div class="grid-2">
   <section class="card">
-    <h2>Energy &amp; Carbon Trend Over Time</h2>
-    <div class="chart-box">
+    <div class="page-header" style="margin-bottom: 0.45rem; gap: 0.5rem; flex-wrap: wrap;">
+      <div class="actions-row" style="gap: 0.4rem;">
+        <h2 style="margin: 0;">Energy &amp; Carbon Trend Over Time</h2>
+        <span id="energyChartBadge" class="badge badge-info">estimated</span>
+      </div>
+      <div class="actions-row" style="gap: 0.35rem; flex-wrap: wrap;">
+        <select id="energyRangeSelect" aria-label="Time range" style="width: auto; font-size: 11px; padding: 3px 6px;">
+          <option value="30d" selected>30 days</option>
+          <option value="90d">90 days</option>
+          <option value="12m">12 months</option>
+        </select>
+        <select id="energyMetricSelect" aria-label="Metric toggle" style="width: auto; font-size: 11px; padding: 3px 6px;">
+          <option value="kwh" selected>Energy (kWh)</option>
+          <option value="co2">Carbon (kg CO2)</option>
+        </select>
+      </div>
+    </div>
+    <div class="actions-row" style="justify-content: space-between; margin-bottom: 0.4rem; font-size: 11px; color: var(--text-muted);">
+      <label style="display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 500; margin: 0;">
+        <input id="energyAvgToggle" type="checkbox" style="width: auto;">
+        Avg per reporting asset
+      </label>
+      <span id="energyReportingLabel">Assets reporting: &mdash;</span>
+    </div>
+    <div class="chart-box" style="height: 210px; position: relative;">
       <canvas id="energyChart"></canvas>
+    </div>
+    <div style="margin-top: 0.4rem; font-size: 11px; color: var(--text-muted); line-height: 1.4;">
+      <div id="energyIncompleteNote" style="display: none;">Today's readings are still being collected</div>
+      <div id="energyBackfilledNote" style="display: none;">Includes simulated history (backfilled)</div>
+      <div id="energyFactorFooter"></div>
     </div>
   </section>
 
@@ -183,6 +211,67 @@
 </div>
 
 <section class="card">
+  <div class="page-header" style="margin-bottom: 0.65rem; flex-wrap: wrap; gap: 0.5rem;">
+    <div>
+      <h2 style="margin: 0;">Needs attention</h2>
+      <p class="subtitle" style="margin: 0.15rem 0 0; font-size: 11.5px;">
+        Maintenance estimates &amp; suggestions only (never changes asset status automatically)
+      </p>
+    </div>
+    <div class="actions-row" style="gap: 0.5rem;">
+      <div class="stat-card" style="padding: 6px 12px; min-width: 82px;">
+        <div class="stat-label" style="font-size: 10.5px;">Healthy</div>
+        <div class="stat-value" style="font-size: 15px; color: var(--brand);">{{ pred_counts.Healthy }}</div>
+      </div>
+      <div class="stat-card" style="padding: 6px 12px; min-width: 82px;">
+        <div class="stat-label" style="font-size: 10.5px;">Service Soon</div>
+        <div class="stat-value" style="font-size: 15px; color: #B45309;">{{ pred_counts['Service Soon'] }}</div>
+      </div>
+      <div class="stat-card" style="padding: 6px 12px; min-width: 82px;">
+        <div class="stat-label" style="font-size: 10.5px;">Replace</div>
+        <div class="stat-value" style="font-size: 15px; color: #B91C1C;">{{ pred_counts.Replace }}</div>
+      </div>
+    </div>
+  </div>
+  {% if needs_attention %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Department</th>
+            <th>Suggestion</th>
+            <th>Confidence</th>
+            <th>Primary Reason</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in needs_attention %}
+            <tr>
+              <td>
+                <a href="{{ url_for('assets.detail_asset', asset_id=item.asset.asset_id) }}">
+                  <strong>{{ item.asset.asset_name }}</strong>
+                </a>
+              </td>
+              <td>{{ item.asset.department.dept_name if item.asset.department else '—' }}</td>
+              <td><span class="badge {{ item.css_class }}">{{ item.label }}</span></td>
+              <td>{{ (item.confidence_pct ~ '%') if item.confidence_pct is not none else 'Rule estimate' }}</td>
+              <td>{{ item.primary_reason }}</td>
+              <td>
+                <a class="btn btn-sm" href="{{ url_for('assets.detail_asset', asset_id=item.asset.asset_id) }}">View</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">All operational assets are currently predicted Healthy.</p>
+  {% endif %}
+</section>
+
+<section class="card">
   <div class="page-header" style="margin-bottom: 0.75rem;">
     <div class="actions-row">
       <h2 style="margin: 0;">Open Repairs</h2>
@@ -250,46 +339,157 @@
       },
     };
 
-    fetch("{{ url_for('dashboard.api_energy_trend') }}")
-      .then((r) => r.json())
-      .then((d) => {
-        new Chart(document.getElementById("energyChart"), {
-          type: "line",
-          data: {
-            labels: d.dates,
-            datasets: [
-              {
-                label: "Energy (kWh/day)",
-                data: d.kwh,
-                borderColor: "#1F7A4D",
-                backgroundColor: "rgba(31, 122, 77, 0.08)",
-                borderWidth: 2,
-                pointRadius: 0,
-                pointHoverRadius: 4,
-                tension: 0.35,
-                fill: true,
-              },
-              {
-                label: "Carbon (kg CO2/day)",
-                data: d.co2,
-                borderColor: "#64748B",
-                backgroundColor: "rgba(100, 116, 139, 0.08)",
-                borderWidth: 2,
-                pointRadius: 0,
-                pointHoverRadius: 4,
-                tension: 0.35,
-                fill: true,
-              },
-            ],
-          },
-          options: Object.assign({}, baseOpts, {
-            scales: {
-              x: { grid: { color: "#F1F5F9" }, border: { display: false } },
-              y: { beginAtZero: true, grid: { color: "#F1F5F9" }, border: { display: false } },
+    const energyBaseUrl = "{{ url_for('dashboard.api_energy_trend') }}";
+    const rangeSelect = document.getElementById("energyRangeSelect");
+    const metricSelect = document.getElementById("energyMetricSelect");
+    const avgToggle = document.getElementById("energyAvgToggle");
+    const badgeEl = document.getElementById("energyChartBadge");
+    const reportingEl = document.getElementById("energyReportingLabel");
+    const incompleteEl = document.getElementById("energyIncompleteNote");
+    const backfilledEl = document.getElementById("energyBackfilledNote");
+    const footerEl = document.getElementById("energyFactorFooter");
+    let energyChartInstance = null;
+    let lastEnergyPayload = null;
+
+    function renderEnergyChart(d) {
+      lastEnergyPayload = d;
+      const metric = metricSelect ? metricSelect.value : "kwh";
+      const useAvg = avgToggle ? avgToggle.checked : false;
+      const series =
+        metric === "co2"
+          ? useAvg
+            ? d.avg_co2
+            : d.co2
+          : useAvg
+            ? d.avg_kwh
+            : d.kwh;
+
+      const unitLabel = metric === "co2" ? "kg CO2" : "kWh";
+      const periodWord = d.period_unit === "week" ? "week" : "day";
+      const yAxisTitle = useAvg
+        ? unitLabel + " / asset / " + periodWord
+        : metric === "co2"
+          ? d.co2_axis_label
+          : d.kwh_axis_label;
+      const lineLabel = useAvg
+        ? "Avg " + unitLabel + " / reporting asset"
+        : metric === "co2"
+          ? "Total Carbon (" + d.co2_axis_label + ")"
+          : "Total Energy (" + d.kwh_axis_label + ")";
+
+      if (badgeEl) {
+        badgeEl.textContent = d.badge || "estimated";
+        badgeEl.className = "badge " + (d.badge === "metered" ? "badge-active" : "badge-info");
+      }
+      if (reportingEl) {
+        const rep = d.assets_reporting || [];
+        const latestRep = rep.length ? rep[rep.length - 1] : 0;
+        reportingEl.textContent = "Assets reporting: " + latestRep;
+      }
+      if (incompleteEl) {
+        incompleteEl.style.display = d.incomplete_today ? "block" : "none";
+      }
+      if (backfilledEl) {
+        backfilledEl.style.display = d.has_backfilled ? "block" : "none";
+      }
+      if (footerEl) {
+        footerEl.textContent = d.factor_text || "";
+      }
+
+      if (energyChartInstance) {
+        energyChartInstance.destroy();
+      }
+      energyChartInstance = new Chart(document.getElementById("energyChart"), {
+        type: "line",
+        data: {
+          labels: d.labels || d.dates,
+          datasets: [
+            {
+              label: lineLabel,
+              data: series,
+              borderColor: metric === "co2" ? "#475569" : "#1F7A4D",
+              backgroundColor:
+                metric === "co2" ? "rgba(71, 85, 105, 0.08)" : "rgba(31, 122, 77, 0.08)",
+              borderWidth: 2,
+              pointRadius: 0,
+              pointHoverRadius: 4,
+              tension: 0.35,
+              fill: true,
             },
-          }),
-        });
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              titleFont: { size: 11, family: "Inter" },
+              bodyFont: { size: 11, family: "Inter" },
+              callbacks: {
+                label: function (ctx) {
+                  const idx = ctx.dataIndex;
+                  const totalKwh = (d.kwh && d.kwh[idx]) || 0;
+                  const totalCo2 = (d.co2 && d.co2[idx]) || 0;
+                  const assetsCnt = (d.assets_reporting && d.assets_reporting[idx]) || 0;
+                  const totalStr =
+                    metric === "co2" ? totalCo2 + " kg CO2" : totalKwh + " kWh";
+                  const lines = ["Total: " + totalStr, "Assets reporting: " + assetsCnt];
+                  if (useAvg) {
+                    lines.push("Avg/asset: " + ctx.parsed.y + " " + unitLabel);
+                  }
+                  return lines;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              grid: { color: "#F1F5F9" },
+              border: { display: false },
+              ticks: {
+                maxRotation: 0,
+                minRotation: 0,
+                autoSkip: true,
+                maxTicksLimit: 6,
+                font: { size: 11, family: "Inter" },
+              },
+            },
+            y: {
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: yAxisTitle,
+                font: { size: 11, family: "Inter" },
+              },
+              grid: { color: "#F1F5F9" },
+              border: { display: false },
+              ticks: { font: { size: 11, family: "Inter" } },
+            },
+          },
+        },
       });
+    }
+
+    function loadEnergyRange() {
+      const range = rangeSelect ? rangeSelect.value : "30d";
+      fetch(energyBaseUrl + "?range=" + encodeURIComponent(range))
+        .then((r) => r.json())
+        .then((d) => renderEnergyChart(d));
+    }
+
+    if (rangeSelect) rangeSelect.addEventListener("change", loadEnergyRange);
+    if (metricSelect) {
+      metricSelect.addEventListener("change", function () {
+        if (lastEnergyPayload) renderEnergyChart(lastEnergyPayload);
+      });
+    }
+    if (avgToggle) {
+      avgToggle.addEventListener("change", function () {
+        if (lastEnergyPayload) renderEnergyChart(lastEnergyPayload);
+      });
+    }
+    loadEnergyRange();
 
     fetch("{{ url_for('dashboard.api_green_grade_distribution') }}")
       .then((r) => r.json())

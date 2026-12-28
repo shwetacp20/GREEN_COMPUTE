@@ -66,6 +66,7 @@
             <th>Department</th>
             <th>Rated Power</th>
             <th>Green-Grade</th>
+            <th>Prediction</th>
             <th>Status</th>
             <th>Actions</th>
           </tr>
@@ -73,6 +74,7 @@
         <tbody>
           {% for a in assets %}
             {% set gg = green_grades.get(a.asset_id) %}
+            {% set pred = predictions.get(a.asset_id) if predictions else None %}
             <tr>
               <td>#{{ a.asset_id }}</td>
               <td>
@@ -82,10 +84,23 @@
               </td>
               <td>{{ a.type or '—' }}</td>
               <td>{{ a.department.dept_name if a.department else '—' }}</td>
-              <td>{{ a.rated_watts|round(0)|int }} W &middot; {{ a.daily_hours }} h/day</td>
+              <td>
+                {% if a.rated_watts and a.daily_hours %}
+                  {{ a.rated_watts|round(0)|int }} W &middot; {{ a.daily_hours }} h/day
+                {% else %}
+                  —
+                {% endif %}
+              </td>
               <td>
                 {% if gg %}
                   <span class="badge grade-{{ gg.grade }}">{{ gg.grade }} ({{ gg.score }})</span>
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                {% if pred %}
+                  <span class="badge {{ pred.css_class }}">{{ pred.label }}</span>
                 {% else %}
                   —
                 {% endif %}

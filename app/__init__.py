@@ -5,9 +5,11 @@ from flask_migrate import Migrate
 from config import Config
 from .cli import (
     backfill_energy_command,
+    cleanup_energy_command,
     create_admin_command,
     energy_audit_command,
     record_energy_command,
+    train_models_command,
 )
 from .models import User, db
 from .services.energy_service import get_emission_settings
@@ -38,6 +40,7 @@ def create_app(config_class=Config):
     login_manager.login_message_category = "warning"
 
     from .routes import (
+        ai_models,
         assets,
         auth,
         dashboard,
@@ -60,6 +63,7 @@ def create_app(config_class=Config):
         dashboard.bp,
         reports.bp,
         settings.bp,
+        ai_models.bp,
         users.bp,
         departments.bp,
     ):
@@ -69,6 +73,8 @@ def create_app(config_class=Config):
     app.cli.add_command(record_energy_command)
     app.cli.add_command(energy_audit_command)
     app.cli.add_command(backfill_energy_command)
+    app.cli.add_command(cleanup_energy_command)
+    app.cli.add_command(train_models_command)
 
     @app.context_processor
     def inject_emission_settings():

@@ -69,6 +69,9 @@ class Asset(db.Model):
     storage = db.Column(db.String(80), nullable=True)
     image_filename = db.Column(db.String(255), nullable=True)
     dept_id = db.Column(db.Integer, db.ForeignKey("department.dept_id"))
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
     created_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
     updated_by = db.Column(db.Integer, db.ForeignKey("user.user_id"))
 

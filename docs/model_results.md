@@ -2,18 +2,19 @@
 
 ## Dataset Summary
 
-- **Data source:** 100% synthetic dataset generated in `ml/data/maintenance.csv` with threshold jitter and ~7% label noise (no real lab logs were mixed into the training CSV).
+- **Data source:** `synthetic` dataset in `ml/data/maintenance.csv` (rules + noise; not real failure history).
 - **Rows:** 3000 (80% stratified train: 2400, 20% stratified test: 600)
 - **Features:** `age_years, usage_hours, days_since_service, past_issues`
+- **Trained on:** 2026-12-15 (`scikit-learn 1.9.1`)
 - **Class counts:** Healthy=355, Service Soon=1331, Replace=1314
 
 ## Model Comparison (Test Set)
 
-| Model | Accuracy | Precision (Weighted) | Recall (Weighted) | F1-Score (Weighted) |
-| --- | ---: | ---: | ---: | ---: |
-| Random Forest | 0.8950 | 0.8945 | 0.8950 | 0.8933 |
-| Decision Tree | 0.8717 | 0.8704 | 0.8717 | 0.8708 |
-| SVM (RBF) | 0.8750 | 0.8723 | 0.8750 | 0.8717 |
+| Model         |   Accuracy |   Precision (Weighted) |   Recall (Weighted) |   F1-Score (Weighted) |
+|---------------|------------|------------------------|---------------------|-----------------------|
+| Random Forest |     0.895  |                 0.8945 |              0.895  |                0.8933 |
+| Decision Tree |     0.8717 |                 0.8704 |              0.8717 |                0.8708 |
+| SVM (RBF)     |     0.875  |                 0.8723 |              0.875  |                0.8717 |
 
 **Best model saved to `ml/model.joblib`:** `Random Forest` (F1=0.8933, Accuracy=0.8950)
 
@@ -21,11 +22,11 @@
 
 ### Random Forest
 
-| Actual \ Predicted | Healthy | Service Soon | Replace |
-| --- | ---: | ---: | ---: |
-| **Healthy** | 49 | 12 | 10 |
-| **Service Soon** | 3 | 247 | 16 |
-| **Replace** | 4 | 18 | 241 |
+| Actual \ Predicted   |   Healthy |   Service Soon |   Replace |
+|----------------------|-----------|----------------|-----------|
+| **Healthy**          |        49 |             12 |        10 |
+| **Service Soon**     |         3 |            247 |        16 |
+| **Replace**          |         4 |             18 |       241 |
 
 ```text
 precision    recall  f1-score   support
@@ -41,11 +42,11 @@ weighted avg       0.89      0.90      0.89       600
 
 ### Decision Tree
 
-| Actual \ Predicted | Healthy | Service Soon | Replace |
-| --- | ---: | ---: | ---: |
-| **Healthy** | 48 | 13 | 10 |
-| **Service Soon** | 7 | 242 | 17 |
-| **Replace** | 11 | 19 | 233 |
+| Actual \ Predicted   |   Healthy |   Service Soon |   Replace |
+|----------------------|-----------|----------------|-----------|
+| **Healthy**          |        48 |             13 |        10 |
+| **Service Soon**     |         7 |            242 |        17 |
+| **Replace**          |        11 |             19 |       233 |
 
 ```text
 precision    recall  f1-score   support
@@ -61,11 +62,11 @@ weighted avg       0.87      0.87      0.87       600
 
 ### SVM (RBF)
 
-| Actual \ Predicted | Healthy | Service Soon | Replace |
-| --- | ---: | ---: | ---: |
-| **Healthy** | 42 | 19 | 10 |
-| **Service Soon** | 5 | 240 | 21 |
-| **Replace** | 6 | 14 | 243 |
+| Actual \ Predicted   |   Healthy |   Service Soon |   Replace |
+|----------------------|-----------|----------------|-----------|
+| **Healthy**          |        42 |             19 |        10 |
+| **Service Soon**     |         5 |            240 |        21 |
+| **Replace**          |         6 |             14 |       243 |
 
 ```text
 precision    recall  f1-score   support

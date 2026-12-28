@@ -36,3 +36,4 @@ class Config:
     ENERGY_HOLIDAYS = [
         d.strip() for d in os.getenv("ENERGY_HOLIDAYS", "").split(",") if d.strip()
     ]
+    ENERGY_BACKFILL_MAX_DAYS = int(os.getenv("ENERGY_BACKFILL_MAX_DAYS", "30"))

@@ -2,7 +2,7 @@
 
 import logging
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from flask import current_app, has_app_context
@@ -135,6 +135,21 @@ def _service_end_date_for_asset(asset, ref_today):
     return None
 
 
+def _get_backfill_max_days():
+    """Return configured ENERGY_BACKFILL_MAX_DAYS (default 30)."""
+    if has_app_context():
+        return max(1, int(current_app.config.get("ENERGY_BACKFILL_MAX_DAYS", 30)))
+    return 30
+
+
+def _asset_entered_system_date(asset, fallback_date):
+    """Return the date the asset was added to this system (created_at), never purchase_date."""
+    created = getattr(asset, "created_at", None)
+    if created is not None:
+        return created.date() if isinstance(created, datetime) else created
+    return fallback_date
+
+
 def _build_catchup_rows_for_asset(
     asset,
     existing_dates,
@@ -152,13 +167,16 @@ def _build_catchup_rows_for_asset(
     if end_date is None:
         return []
 
+    max_days = _get_backfill_max_days()
+    earliest_allowed = ref_today - timedelta(days=max_days - 1)
+    entered_date = _asset_entered_system_date(asset, ref_today)
+
     if existing_dates:
         start_date = max(existing_dates) + timedelta(days=1)
     else:
-        start_date = asset.purchase_date or ref_today
+        start_date = entered_date
 
-    if asset.purchase_date and start_date < asset.purchase_date:
-        start_date = asset.purchase_date
+    start_date = max(start_date, entered_date, earliest_allowed)
 
     if start_date > end_date:
         return []
@@ -509,6 +527,8 @@ def audit_energy_assets():
 def backfill_energy_records(days=30, missing_only=True, end_date=None, holidays=None):
     """Backfill realistic estimated EnergyRecord rows without overwriting existing rows."""
     ref_end = end_date or date.today()
+    max_days = _get_backfill_max_days()
+    effective_days = min(max(1, int(days)), max_days)
     factor = get_emission_factor()
     holiday_dates = _parse_holiday_dates(holidays)
     existing_pairs = set(
@@ -525,8 +545,15 @@ def backfill_energy_records(days=30, missing_only=True, end_date=None, holidays=
         if missing_only and asset.asset_id in assets_with_records:
             continue
 
-        for offset in range(days - 1, -1, -1):
+        entered_date = _asset_entered_system_date(asset, ref_end)
+        service_end = _service_end_date_for_asset(asset, ref_end)
+        if service_end is None:
+            continue
+
+        for offset in range(effective_days - 1, -1, -1):
             rec_date = ref_end - timedelta(days=offset)
+            if rec_date < entered_date or rec_date > service_end:
+                continue
             if (asset.asset_id, rec_date) in existing_pairs:
                 continue
             kwh = estimate_daily_kwh_for_date(asset, rec_date, holiday_dates=holiday_dates)
@@ -547,3 +574,166 @@ def backfill_energy_records(days=30, missing_only=True, end_date=None, holidays=
         db.session.bulk_save_objects(to_insert)
         db.session.commit()
     return len(to_insert)
+
+
+def _cleanup_query(older_than_days=90, today=None):
+    """Build query matching backfilled=True rows strictly older than older_than_days."""
+    cutoff = (today or date.today()) - timedelta(days=int(older_than_days))
+    return cutoff, EnergyRecord.query.filter(
+        EnergyRecord.backfilled.is_(True),
+        EnergyRecord.date.isnot(None),
+        EnergyRecord.date < cutoff,
+    )
+
+
+def count_cleanup_energy_records(older_than_days=90, today=None):
+    """Return (cutoff_date, count) of old backfilled EnergyRecord rows eligible for cleanup."""
+    cutoff, query = _cleanup_query(older_than_days=older_than_days, today=today)
+    return cutoff, query.count()
+
+
+def cleanup_energy_records(older_than_days=90, backfilled_only=True, today=None):
+    """Delete backfilled=True EnergyRecord rows older than older_than_days.
+
+    Never deletes rows where backfilled is False.
+    """
+    _cutoff, query = _cleanup_query(older_than_days=older_than_days, today=today)
+    deleted = query.delete(synchronize_session=False)
+    db.session.commit()
+    return int(deleted)
+
+
+def get_dashboard_energy_series(range_key="30d", days=None, today=None):
+    """Return dashboard Energy & Carbon series with range, weekly rollups, and reporting counts."""
+    ref_today = today or date.today()
+    settings = get_emission_settings()
+    factor = float(settings.emission_factor)
+    has_real_source = (
+        not settings.is_placeholder
+        and bool(settings.factor_source)
+        and bool(settings.factor_year)
+    )
+    factor_text = (
+        f"Factor: {factor} kg CO2/kWh ({settings.factor_source}, {settings.factor_year})"
+        if has_real_source
+        else f"Factor: {factor} kg CO2/kWh (placeholder, not an official value)"
+    )
+
+    if days is not None:
+        window_days = max(1, int(days))
+        normalized_range = "12m" if window_days > 90 else ("90d" if window_days > 30 else "30d")
+    else:
+        key = (range_key or "30d").strip().lower()
+        if key in ("12m", "365", "365d", "1y"):
+            normalized_range = "12m"
+            window_days = 365
+        elif key in ("90d", "90"):
+            normalized_range = "90d"
+            window_days = 90
+        else:
+            normalized_range = "30d"
+            window_days = 30
+
+    active_ids = {
+        row[0]
+        for row in db.session.query(Asset.asset_id)
+        .filter(Asset.status == "Active")
+        .all()
+    }
+    today_ids = {
+        row[0]
+        for row in db.session.query(EnergyRecord.asset_id)
+        .filter(EnergyRecord.date == ref_today)
+        .all()
+    }
+    today_complete = bool(active_ids) and active_ids.issubset(today_ids)
+    end_date = ref_today if today_complete else (ref_today - timedelta(days=1))
+    incomplete_today = not today_complete
+    start_date = ref_today - timedelta(days=window_days - 1)
+
+    rows = []
+    if start_date <= end_date:
+        rows = (
+            EnergyRecord.query.filter(
+                EnergyRecord.date.isnot(None),
+                EnergyRecord.date >= start_date,
+                EnergyRecord.date <= end_date,
+            )
+            .order_by(EnergyRecord.date.asc())
+            .all()
+        )
+
+    is_weekly = window_days > 90
+    buckets = {}
+    has_backfilled = False
+    all_metered = bool(rows)
+
+    for rec in rows:
+        row_kwh = float(rec.power_consumption or 0.0)
+        if rec.emission_factor_used is not None:
+            row_co2 = row_kwh * float(rec.emission_factor_used)
+        elif rec.carbon_emission is not None:
+            row_co2 = float(rec.carbon_emission)
+        else:
+            row_co2 = row_kwh * factor
+
+        if rec.backfilled:
+            has_backfilled = True
+        if (getattr(rec, "source", None) or "estimated") != "metered":
+            all_metered = False
+
+        bucket_date = (
+            rec.date - timedelta(days=rec.date.weekday()) if is_weekly else rec.date
+        )
+        bucket = buckets.setdefault(
+            bucket_date, {"kwh": 0.0, "co2": 0.0, "assets": set()}
+        )
+        bucket["kwh"] += row_kwh
+        bucket["co2"] += row_co2
+        if rec.asset_id is not None:
+            bucket["assets"].add(rec.asset_id)
+
+    sorted_dates = sorted(buckets.keys())
+    dates_out = []
+    labels_out = []
+    kwh_out = []
+    co2_out = []
+    avg_kwh_out = []
+    avg_co2_out = []
+    reporting_out = []
+
+    for b_date in sorted_dates:
+        b = buckets[b_date]
+        reporting = len(b["assets"])
+        dates_out.append(b_date.isoformat())
+        labels_out.append(b_date.strftime("%d %b"))
+        kwh_val = round(b["kwh"], 2)
+        co2_val = round(b["co2"], 2)
+        kwh_out.append(kwh_val)
+        co2_out.append(co2_val)
+        reporting_out.append(reporting)
+        avg_kwh_out.append(round(b["kwh"] / reporting, 3) if reporting else 0.0)
+        avg_co2_out.append(round(b["co2"] / reporting, 3) if reporting else 0.0)
+
+    return {
+        "range": normalized_range,
+        "days": window_days,
+        "period_unit": "week" if is_weekly else "day",
+        "dates": dates_out,
+        "labels": labels_out,
+        "kwh": kwh_out,
+        "co2": co2_out,
+        "avg_kwh": avg_kwh_out,
+        "avg_co2": avg_co2_out,
+        "assets_reporting": reporting_out,
+        "kwh_axis_label": "kWh per week" if is_weekly else "kWh per day",
+        "co2_axis_label": "kg CO2 per week" if is_weekly else "kg CO2 per day",
+        "incomplete_today": incomplete_today,
+        "has_backfilled": has_backfilled,
+        "badge": "metered" if all_metered else "estimated",
+        "emission_factor": factor,
+        "factor_source": settings.factor_source,
+        "factor_year": settings.factor_year,
+        "is_placeholder": not has_real_source,
+        "factor_text": factor_text,
+    }
