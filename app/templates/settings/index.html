@@ -44,9 +44,6 @@
     <form method="post" action="{{ url_for('settings.record_energy_now') }}">
       <button class="btn btn-primary" type="submit">Record Today's Energy</button>
     </form>
-    <p class="subtitle" style="margin-top: 1rem; font-size: 0.85rem;">
-      CLI equivalents: <code>flask record-energy</code>, <code>flask energy-audit</code>, <code>flask backfill-energy --days 30 --missing-only</code>.
-    </p>
   </section>
 </div>
 {% endblock %}

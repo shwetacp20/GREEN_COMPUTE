@@ -347,7 +347,7 @@ a:hover {
   align-items: center;
 }
 
-.input-icon-wrap svg {
+.input-icon-wrap > svg {
   position: absolute;
   left: 11px;
   width: 14px;
@@ -357,12 +357,13 @@ a:hover {
   transition: color 0.15s ease;
 }
 
-.input-icon-wrap:focus-within svg {
+.input-icon-wrap:focus-within > svg {
   color: #1F7A4D;
 }
 
 .login-card input[type="email"],
-.login-card input[type="password"] {
+.login-card input[type="password"],
+.login-card input[type="text"] {
   font-size: 12.5px;
   height: 36px;
   padding: 7px 11px 7px 34px;
@@ -372,7 +373,8 @@ a:hover {
 }
 
 .login-card input[type="email"]:focus,
-.login-card input[type="password"]:focus {
+.login-card input[type="password"]:focus,
+.login-card input[type="text"]:focus {
   border-color: #1F7A4D;
   background: #FFFFFF;
   box-shadow: 0 0 0 3px rgba(31, 122, 77, 0.14);
@@ -1316,4 +1318,47 @@ tbody tr:last-child td {
     box-shadow: none;
     border-color: #CBD5E1;
   }
+}
+
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-input-wrap input {
+  width: 100%;
+  padding-right: 2.75rem !important;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: #4b5563;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  line-height: 1;
+}
+
+.password-toggle-btn:hover,
+.password-toggle-btn:focus-visible {
+  color: #1F7A4D;
+  outline: none;
+}
+
+.password-toggle-btn svg {
+  position: static;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
 }

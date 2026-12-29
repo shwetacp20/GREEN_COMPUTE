@@ -1,7 +1,7 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from ..models import VALID_ROLES, User, db
+from ..models import VALID_ROLES, Asset, DisposalRecord, Maintenance, User, db
 from .auth import role_required
 
 bp = Blueprint("users", __name__, url_prefix="/users")
@@ -152,3 +152,31 @@ def reset_password(user_id):
             return redirect(url_for("users.index"))
 
     return render_template("users/reset_password.html", user=user)
+
+
+@bp.route("/<int:user_id>/delete", methods=["POST"])
+@login_required
+@role_required("admin")
+def delete_user(user_id):
+    """Permanently delete a lab_assistant user after nullifying historical audit FKs."""
+    user = db.get_or_404(User, user_id)
+    if user.user_id == current_user.user_id:
+        flash("You cannot delete your own account.", "danger")
+        return redirect(url_for("users.index"))
+    if user.role != "lab_assistant":
+        flash("Only Lab Assistant accounts can be permanently deleted.", "danger")
+        return redirect(url_for("users.index"))
+
+    for model in (Asset, Maintenance, DisposalRecord):
+        model.query.filter_by(created_by=user.user_id).update(
+            {"created_by": None}, synchronize_session=False
+        )
+        model.query.filter_by(updated_by=user.user_id).update(
+            {"updated_by": None}, synchronize_session=False
+        )
+
+    email = user.email
+    db.session.delete(user)
+    db.session.commit()
+    flash(f"Permanently deleted Lab Assistant account '{email}'.", "info")
+    return redirect(url_for("users.index"))

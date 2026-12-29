@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Lab Calendar | Green-Compute{% endblock %}
+{% block page_title %}Lab Calendar{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <p class="subtitle" style="margin: 0;">
+    Scheduled lab closures (exams, vacations, holidays, maintenance) used for energy estimates and fair comparisons
+  </p>
+  <a class="btn" href="{{ url_for('energy.index') }}">Energy &amp; Carbon</a>
+</div>
+
+{% if current_user.is_admin %}
+  <section class="card">
+    <h2>{{ 'Edit Lab Closure' if editing else 'Add Lab Closure' }}</h2>
+    <form method="post" action="{{ url_for('calendar.edit_closure', closure_id=editing.id) if editing else url_for('calendar.index') }}">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="department_id">Lab / Department</label>
+          {% set current_dept = form_data.get('department_id', (editing.department_id|string) if editing and editing.department_id else '') %}
+          <select id="department_id" name="department_id">
+            <option value="" {% if current_dept == '' %}selected{% endif %}>All Labs</option>
+            {% for d in departments %}
+              <option value="{{ d.dept_id }}" {% if current_dept == (d.dept_id|string) %}selected{% endif %}>
+                {{ d.dept_name }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="reason">Reason *</label>
+          <input id="reason" name="reason" type="text" list="closure-reason-list" required maxlength="80"
+                 value="{{ form_data.get('reason', editing.reason if editing else '') }}"
+                 placeholder="Exam, Vacation, Holiday, Maintenance">
+          <datalist id="closure-reason-list">
+            {% for r in reasons %}
+              <option value="{{ r }}"></option>
+            {% endfor %}
+          </datalist>
+        </div>
+
+        <div class="form-group">
+          <label for="start_date">Start Date *</label>
+          <input id="start_date" name="start_date" type="date" required
+                 value="{{ form_data.get('start_date', editing.start_date.isoformat() if editing else today) }}">
+        </div>
+
+        <div class="form-group">
+          <label for="end_date">End Date *</label>
+          <input id="end_date" name="end_date" type="date" required
+                 value="{{ form_data.get('end_date', editing.end_date.isoformat() if editing else today) }}">
+        </div>
+
+        <div class="form-group">
+          <label for="usage_level">Usage Level *</label>
+          {% set current_level = form_data.get('usage_level', editing.usage_level if editing else 'off') %}
+          <select id="usage_level" name="usage_level" required>
+            <option value="off" {% if current_level == 'off' %}selected{% endif %}>off (0 kWh for non-24h devices)</option>
+            <option value="idle" {% if current_level == 'idle' %}selected{% endif %}>idle (fraction of base)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="idle_fraction">Idle Fraction (0.0&ndash;1.0)</label>
+          <input id="idle_fraction" name="idle_fraction" type="number" step="0.05" min="0" max="1"
+                 value="{{ form_data.get('idle_fraction', editing.idle_fraction if editing else 0.3) }}">
+        </div>
+      </div>
+
+      <div class="actions-row">
+        <button class="btn btn-primary" type="submit">{{ 'Update Closure' if editing else 'Add Closure' }}</button>
+        {% if editing %}
+          <a class="btn" href="{{ url_for('calendar.index') }}">Cancel</a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+{% endif %}
+
+<section class="card">
+  <h2>Scheduled Closures</h2>
+  {% if closures %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Scope</th>
+            <th>Dates</th>
+            <th>Reason</th>
+            <th>Usage Level</th>
+            <th>Idle Fraction</th>
+            {% if current_user.is_admin %}
+              <th>Actions</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in closures %}
+            <tr>
+              <td><strong>{{ c.department.dept_name if c.department else 'All Labs' }}</strong></td>
+              <td>{{ c.start_date.isoformat() }} &rarr; {{ c.end_date.isoformat() }}</td>
+              <td>{{ c.reason }}</td>
+              <td>
+                <span class="badge {{ 'badge-ewaste' if c.usage_level == 'off' else 'badge-amber' }}">
+                  {{ c.usage_level }}
+                </span>
+              </td>
+              <td>{{ c.idle_fraction if c.usage_level == 'idle' else '0.0 (off)' }}</td>
+              {% if current_user.is_admin %}
+                <td>
+                  <div class="actions-row">
+                    <a class="btn btn-sm" href="{{ url_for('calendar.edit_closure', closure_id=c.id) }}">Edit</a>
+                    <form method="post" action="{{ url_for('calendar.delete_closure', closure_id=c.id) }}" onsubmit="return confirm('Delete closure {{ c.reason }}?');">
+                      <button class="btn btn-sm btn-danger" type="submit">Delete</button>
+                    </form>
+                  </div>
+                </td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-state">No lab closures scheduled yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

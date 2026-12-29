@@ -3,7 +3,8 @@ from datetime import date, timedelta
 from ..models import AppSetting, Asset, EnergyRecord, db
 from .energy_service import (
     _parse_holiday_dates,
-    estimate_daily_kwh_for_date,
+    expected_kwh,
+    get_closures_overlapping,
     get_emission_factor,
 )
 
@@ -30,12 +31,14 @@ def generate_daily_records(target_date=None, telemetry=None):
     """Write one EnergyRecord per operational asset for target_date.
 
     Uses telemetry kWh (source='metered') if provided for an asset, otherwise
-    uses rated_watts * daily_hours / 1000 (source='estimated'). Safe to run twice
-    for the same date.
+    uses expected_kwh(asset, record_date) (source='estimated'). Safe to run twice
+    and never overwrites rows where source == 'metered'.
     """
     record_date = target_date or date.today()
     factor = get_emission_factor()
     telemetry = telemetry or {}
+    holiday_dates = _parse_holiday_dates()
+    closures = get_closures_overlapping(record_date, record_date)
     operational_assets = Asset.query.filter(
         Asset.status.in_(["Active", "Repair"])
     ).all()
@@ -60,7 +63,7 @@ def generate_daily_records(target_date=None, telemetry=None):
             hours = asset.daily_hours or 0.0
             if watts <= 0 or hours <= 0:
                 continue
-            kwh = round(watts * hours / 1000.0, 3)
+            kwh = expected_kwh(asset, record_date, closures=closures, holiday_dates=holiday_dates)
             co2 = carbon_from_kwh(kwh, emission_factor=factor)
             rec_source = "estimated"
 
@@ -119,6 +122,7 @@ def seed_energy_history(days=90, end_date=None):
     ref_end = end_date or date.today()
     factor_val = get_emission_factor()
     holiday_dates = _parse_holiday_dates()
+    closures = get_closures_overlapping(ref_end - timedelta(days=days - 1), ref_end)
     assets = Asset.query.order_by(Asset.asset_id).all()
     if not assets:
         return 0
@@ -146,7 +150,9 @@ def seed_energy_history(days=90, end_date=None):
             if (asset.asset_id, rec_date) in existing_pairs:
                 continue
 
-            kwh = estimate_daily_kwh_for_date(asset, rec_date, holiday_dates=holiday_dates)
+            kwh = expected_kwh(
+                asset, rec_date, closures=closures, holiday_dates=holiday_dates
+            )
             co2 = carbon_from_kwh(kwh, emission_factor=factor_val)
             to_insert.append(
                 EnergyRecord(

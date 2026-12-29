@@ -53,18 +53,22 @@
 
       <div class="form-group">
         <label for="password">Password</label>
-        <div class="input-icon-wrap">
+        <div class="input-icon-wrap password-input-wrap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
           <input id="password" name="password" type="password" required autocomplete="new-password">
+          {% with target_id='password' %}{% include '_password_toggle.html' %}{% endwith %}
         </div>
       </div>
 
-      <div class="login-remember">
-        <input id="remember" name="remember" type="checkbox">
-        <label for="remember">Keep me signed in</label>
+      <div class="login-remember" style="justify-content: space-between; width: 100%;">
+        <span style="display: inline-flex; align-items: center; gap: 6px;">
+          <input id="remember" name="remember" type="checkbox">
+          <label for="remember">Keep me signed in</label>
+        </span>
+        <a href="{{ url_for('auth_reset.forgot_password') }}" style="font-size: 11.5px; color: var(--brand); font-weight: 500;">Forgot Password?</a>
       </div>
 
       <button class="btn btn-primary login-submit" type="submit">Sign In</button>

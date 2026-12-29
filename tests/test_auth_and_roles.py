@@ -444,3 +444,226 @@ def test_failed_login_keeps_email_but_clears_password(client):
     assert password_match is not None
     assert "value=" not in password_match.group(0)
     assert "SecretAttempt99!" not in html
+
+
+def test_forgot_password_allows_admin_reset_and_blocks_lab_assistant(
+    app, client, monkeypatch
+):
+    from app import mail
+
+    sent_messages = []
+    monkeypatch.setattr(mail, "send", lambda msg: sent_messages.append(msg))
+
+    # Login page has Forgot Password? link
+    login_html = client.get("/auth/login").data
+    assert b"Forgot Password?" in login_html
+    assert b"/forgot-password" in login_html
+
+    # 1. Lab Assistant email is blocked and sends NO email
+    la_resp = client.post(
+        "/forgot-password",
+        data={"email": "assistant@greencompute.local"},
+        follow_redirects=True,
+    )
+    assert la_resp.status_code == 200
+    assert b"Lab Assistants must contact an Admin to reset their password." in la_resp.data
+    assert len(sent_messages) == 0
+
+    # 2. Admin email sends real email via mail.send and never reveals token in HTML
+    adm_resp = client.post(
+        "/forgot-password",
+        data={"email": "admin@greencompute.local"},
+        follow_redirects=True,
+    )
+    assert adm_resp.status_code == 200
+    assert (
+        b"If an Admin account exists with that email, a password reset link has been sent to your inbox."
+        in adm_resp.data
+    )
+    assert b"/reset-password/" not in adm_resp.data
+    assert len(sent_messages) == 1
+    assert sent_messages[0].recipients == ["admin@greencompute.local"]
+    assert "/reset-password/" in sent_messages[0].body
+    token = sent_messages[0].body.split("/reset-password/")[1].strip().splitlines()[0]
+    assert token.encode("utf-8") not in adm_resp.data
+
+    # 3. Reset form enforces min 8 chars & matching confirmation, then updates hashed password
+    short_resp = client.post(
+        f"/reset-password/{token}",
+        data={"password": "short", "confirm_password": "short"},
+        follow_redirects=True,
+    )
+    assert b"at least 8 characters" in short_resp.data
+
+    ok_resp = client.post(
+        f"/reset-password/{token}",
+        data={"password": "NewAdminReset9!", "confirm_password": "NewAdminReset9!"},
+        follow_redirects=True,
+    )
+    assert ok_resp.status_code == 200
+    assert b"Admin password has been reset" in ok_resp.data
+
+    with app.app_context():
+        admin = User.query.filter_by(email="admin@greencompute.local").first()
+        assert admin.password_hash != "NewAdminReset9!"
+        assert admin.check_password("NewAdminReset9!")
+
+    # 4. SMTP failure logs error and flashes clean fallback message
+    def failing_send(_msg):
+        raise RuntimeError("SMTP connection refused")
+
+    monkeypatch.setattr(mail, "send", failing_send)
+    err_resp = client.post(
+        "/forgot-password",
+        data={"email": "admin@greencompute.local"},
+        follow_redirects=True,
+    )
+    assert err_resp.status_code == 200
+    assert b"Could not send email right now. Please try again later." in err_resp.data
+
+
+def test_admin_can_delete_lab_assistant_safely_and_cannot_delete_self(app, client):
+    login_as(client, "admin@greencompute.local", "TestAdminPass1!")
+
+    with app.app_context():
+        dept = Department.query.first()
+        temp_assist = create_user(
+            "Temp Tech", "temptech@greencompute.local", "TempTechPass1!", role="lab_assistant"
+        )
+        assist_id = temp_assist.user_id
+        admin_id = User.query.filter_by(role="admin").first().user_id
+
+        # Link temp_assist to Asset, Maintenance, and DisposalRecord audit columns
+        asset = Asset(
+            asset_name="FK-SAFE-PC",
+            dept_id=dept.dept_id,
+            type="PC",
+            rated_watts=100.0,
+            daily_hours=5.0,
+            status="Active",
+            created_by=assist_id,
+            updated_by=assist_id,
+        )
+        db.session.add(asset)
+        db.session.flush()
+        maint = Maintenance(
+            asset_id=asset.asset_id,
+            maint_date=date.today(),
+            issue="Cable check",
+            status="Open",
+            created_by=assist_id,
+            updated_by=assist_id,
+        )
+        disp = DisposalRecord(
+            asset_id=asset.asset_id,
+            status="Identified",
+            created_by=assist_id,
+            updated_by=assist_id,
+        )
+        db.session.add_all([maint, disp])
+        db.session.commit()
+        aid, mid, disp_id = asset.asset_id, maint.maint_id, disp.disp_id
+
+    # Subtitle updated & Delete button shown only for lab_assistant rows (never for admin)
+    users_page = client.get("/users")
+    assert users_page.status_code == 200
+    assert b"Add, edit, deactivate/reactivate, delete accounts, and reset passwords" in users_page.data
+    assert f"/users/{assist_id}/delete".encode("utf-8") in users_page.data
+    assert f"/users/{admin_id}/delete".encode("utf-8") not in users_page.data
+
+    # Admin cannot delete their own Admin account
+    self_del = client.post(f"/users/{admin_id}/delete", follow_redirects=True)
+    assert self_del.status_code == 200
+    assert b"cannot delete your own account" in self_del.data
+    with app.app_context():
+        assert db.session.get(User, admin_id) is not None
+
+    # Admin permanently deletes lab_assistant; linked records stay intact with NULL FKs (no 500)
+    del_resp = client.post(f"/users/{assist_id}/delete", follow_redirects=True)
+    assert del_resp.status_code == 200
+    assert b"Permanently deleted Lab Assistant account" in del_resp.data
+
+    with app.app_context():
+        assert db.session.get(User, assist_id) is None
+        kept_asset = db.session.get(Asset, aid)
+        kept_maint = db.session.get(Maintenance, mid)
+        kept_disp = db.session.get(DisposalRecord, disp_id)
+        assert kept_asset is not None and kept_asset.created_by is None and kept_asset.updated_by is None
+        assert kept_maint is not None and kept_maint.created_by is None and kept_maint.updated_by is None
+        assert kept_disp is not None and kept_disp.created_by is None and kept_disp.updated_by is None
+
+
+def test_lab_assistant_gets_403_on_delete_and_admin_password_reset_routes(app, client):
+    with app.app_context():
+        assist = User.query.filter_by(role="lab_assistant").first()
+        uid = assist.user_id
+
+    login_as(client, "assistant@greencompute.local", "TestAssistPass1!")
+    assert client.post(f"/users/{uid}/delete").status_code == 403
+    assert client.get(f"/users/{uid}/reset-password").status_code == 403
+    assert (
+        client.post(
+            f"/users/{uid}/reset-password",
+            data={"password": "NewPass123!", "confirm_password": "NewPass123!"},
+        ).status_code
+        == 403
+    )
+    assert client.get("/settings").status_code == 403
+    assert (
+        client.post(
+            "/settings/change-password",
+            data={"password": "NewPass123!", "confirm_password": "NewPass123!"},
+        ).status_code
+        == 403
+    )
+
+
+def test_admin_password_pages_have_accessible_show_hide_toggle_buttons(app, client, monkeypatch):
+    import re
+    from app import mail
+
+    sent_messages = []
+    monkeypatch.setattr(mail, "send", lambda msg: sent_messages.append(msg))
+    client.post("/forgot-password", data={"email": "admin@greencompute.local"})
+    token = sent_messages[0].body.split("/reset-password/")[1].strip().splitlines()[0]
+
+    def assert_toggles(html, expected_targets):
+        assert "initPasswordToggles" in html
+        assert 'input.type = show ? "text" : "password"' in html
+        for target_id in expected_targets:
+            btn_match = re.search(
+                rf'<button\b[^>]*data-password-toggle="{target_id}"[^>]*>', html
+            )
+            assert btn_match is not None, f"Missing toggle button for {target_id}"
+            btn_tag = btn_match.group(0)
+            assert 'type="button"' in btn_tag
+            assert 'aria-label="Show password"' in btn_tag
+            assert 'aria-pressed="false"' in btn_tag
+            assert re.search(
+                rf'<input\b[^>]*id="{target_id}"[^>]*type="password"', html
+            )
+
+    reset_page = client.get(f"/reset-password/{token}")
+    assert reset_page.status_code == 200
+    assert_toggles(reset_page.get_data(as_text=True), ("password", "confirm_password"))
+
+    login_page = client.get("/auth/login")
+    assert login_page.status_code == 200
+    assert_toggles(login_page.get_data(as_text=True), ("password",))
+
+    login_as(client, "admin@greencompute.local", "TestAdminPass1!")
+    with app.app_context():
+        uid = User.query.filter_by(role="lab_assistant").first().user_id
+
+    for path, targets in (
+        ("/users/new", ("password", "confirm_password")),
+        (f"/users/{uid}/reset-password", ("password", "confirm_password")),
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 200
+        assert_toggles(resp.get_data(as_text=True), targets)
+
+    settings_resp = client.get("/settings")
+    assert settings_resp.status_code == 200
+    assert b"Admin Password Management" not in settings_resp.data
+    assert b"Grid Emission Factor" in settings_resp.data

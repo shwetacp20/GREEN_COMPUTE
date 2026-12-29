@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="page-header">
-  <p class="subtitle" style="margin: 0;">Add, edit, deactivate/reactivate accounts, and reset passwords</p>
+  <p class="subtitle" style="margin: 0;">Add, edit, deactivate/reactivate, delete accounts, and reset passwords</p>
   <a class="btn btn-primary" href="{{ url_for('users.create_user') }}">+ Add Lab Assistant</a>
 </div>
 
@@ -52,6 +52,12 @@
                       <button class="btn btn-sm {{ 'btn-danger' if u.is_active else 'btn-primary' }}" type="submit">
                         {{ 'Deactivate' if u.is_active else 'Reactivate' }}
                       </button>
+                    </form>
+                  {% endif %}
+                  {% if u.role == 'lab_assistant' and u.user_id != current_user.user_id %}
+                    <form method="post" action="{{ url_for('users.delete_user', user_id=u.user_id) }}"
+                          onsubmit="return confirm('Permanently delete this Lab Assistant profile? This cannot be undone.');">
+                      <button class="btn btn-sm btn-danger" type="submit">Delete</button>
                     </form>
                   {% endif %}
                 </div>

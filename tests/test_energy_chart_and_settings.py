@@ -5,6 +5,7 @@ from app.services.energy_calc import generate_daily_records, upsert_manual_readi
 from app.services.energy_service import (
     backfill_energy_records,
     ensure_energy_up_to_date,
+    expected_kwh,
     get_dashboard_energy_series,
     get_energy_series,
 )
@@ -399,7 +400,9 @@ def test_realistic_backfill_weekend_lower_repeatable_and_simulated_label(app, cl
         assert "Recorded (backfilled)" in [i["label"] for i in series["legend_items"]]
         # Projected line starts directly at the last recorded point (index 10)
         assert series["projected_kwh"][10] == series["points"][10]["kwh"]
-        assert series["projected_kwh"][11] == series["baseline_kwh"]
+        assert series["projected_kwh"][11] == expected_kwh(
+            asset, date.fromisoformat(series["dates"][11])
+        )
 
     # Simulated note & legend appear on asset page when backfilled points fall inside last 30 days
     with app.app_context():
@@ -688,8 +691,9 @@ def test_dashboard_chart_default_30d_weekly_12m_reporting_incomplete_and_co2_fac
     assert default_json["kwh_axis_label"] == "kWh per day"
     assert default_json["incomplete_today"] is False
     assert all(c >= 10 for c in default_json["assets_reporting"])
-    assert default_json["avg_kwh"][0] == round(
-        default_json["kwh"][0] / default_json["assets_reporting"][0], 3
+    work_idx = default_json["is_working_day"].index(True)
+    assert default_json["avg_kwh"][work_idx] == round(
+        default_json["kwh"][work_idx] / default_json["assets_reporting"][work_idx], 3
     )
 
     # 2. 12m range aggregates to weekly totals and labels "kWh per week"

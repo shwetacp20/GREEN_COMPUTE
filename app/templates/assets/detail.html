@@ -102,7 +102,7 @@
         <h2 style="margin: 0;">Sustainability Grade (Green-Grade)</h2>
         <span class="badge grade-{{ green_report.grade }}">Grade {{ green_report.grade }} &mdash; {{ green_report.score }}/100</span>
       </div>
-      <p class="subtitle" style="margin-bottom: 0.75rem;">
+      <p class="subtitle" style="margin-bottom: 0.75rem;" title="Averages use working days only">
         Avg {{ green_report.avg_daily_kwh }} kWh/day vs Dept {{ green_report.dept_avg_kwh }} kWh/day
         &middot;
         {% if est_kwh is not none %}
@@ -219,7 +219,11 @@
         <div class="energy-html-legend" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-top: 0.5rem; font-size: 11px; color: var(--text-muted);">
           {% for item in asset_energy_chart.legend_items %}
             <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
-              <span style="display: inline-block; width: 16px; height: 0; border-top: 2px {{ 'dashed' if item.style == 'dashed' else 'solid' }} {{ item.color }};"></span>
+              {% if item.style == 'band' %}
+                <span style="display: inline-block; width: 14px; height: 10px; background: rgba(254, 243, 199, 0.85); border: 1px solid #F59E0B; border-radius: 2px;"></span>
+              {% else %}
+                <span style="display: inline-block; width: 16px; height: 0; border-top: 2px {{ 'dashed' if item.style == 'dashed' else 'solid' }} {{ item.color }};"></span>
+              {% endif %}
               <span>{{ item.label }}</span>
             </span>
           {% endfor %}
@@ -408,8 +412,39 @@
       });
     }
 
+    const assetClosureBandPlugin = {
+      id: "assetClosureBandPlugin",
+      beforeDatasetsDraw: function (chart) {
+        const bands = payload.closure_bands || [];
+        if (!bands.length) return;
+        const ctx = chart.ctx;
+        const xScale = chart.scales.x;
+        const area = chart.chartArea;
+        if (!xScale || !area) return;
+
+        ctx.save();
+        bands.forEach(function (band) {
+          const xStart = xScale.getPixelForValue(band.start_idx);
+          const xEnd = xScale.getPixelForValue(band.end_idx);
+          const step = xScale.ticks && xScale.ticks.length > 1
+            ? Math.abs(xScale.getPixelForValue(1) - xScale.getPixelForValue(0)) * 0.45
+            : 10;
+          const left = Math.max(area.left, Math.min(xStart, xEnd) - step);
+          const right = Math.min(area.right, Math.max(xStart, xEnd) + step);
+          ctx.fillStyle = "rgba(254, 243, 199, 0.55)";
+          ctx.fillRect(left, area.top, Math.max(4, right - left), area.bottom - area.top);
+
+          ctx.fillStyle = "#92400E";
+          ctx.font = "10px Inter, sans-serif";
+          ctx.fillText(band.label, left + 4, area.top + 12);
+        });
+        ctx.restore();
+      },
+    };
+
     new Chart(document.getElementById("assetEnergyChart"), {
       type: "line",
+      plugins: [assetClosureBandPlugin],
       data: {
         labels: payload.short_dates,
         datasets: datasets,

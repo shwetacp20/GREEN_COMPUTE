@@ -22,8 +22,9 @@ from datetime import date
 
 from sqlalchemy import func
 
-from ..models import Asset, EnergyRecord, Maintenance, db
+from ..models import Asset, EnergyRecord, LabClosure, Maintenance, db
 from .energy_calc import daily_energy
+from .energy_service import _parse_holiday_dates, is_working_day
 
 
 def green_score_breakdown(asset, avg_daily_kwh, dept_avg_kwh, maint_count, today=None):
@@ -99,32 +100,84 @@ def grade(score):
     return "E"
 
 
-def get_asset_green_metrics(asset, today=None):
-    """Fetch energy/maintenance aggregates for `asset` and return its Green-Grade report."""
-    avg_row = (
-        db.session.query(func.avg(EnergyRecord.power_consumption))
-        .filter(EnergyRecord.asset_id == asset.asset_id)
-        .scalar()
+def _working_day_avgs_for_assets(assets):
+    """Return ({asset_id: working_avg_kwh}, {dept_id: working_avg_kwh}) excluding closures & weekends."""
+    asset_ids = [a.asset_id for a in assets if a.asset_id is not None]
+    if not asset_ids:
+        return {}, {}
+
+    rows = (
+        db.session.query(
+            EnergyRecord.asset_id,
+            Asset.dept_id,
+            EnergyRecord.date,
+            EnergyRecord.power_consumption,
+        )
+        .join(Asset, EnergyRecord.asset_id == Asset.asset_id)
+        .filter(
+            EnergyRecord.date.isnot(None),
+            EnergyRecord.power_consumption.isnot(None),
+        )
+        .all()
     )
+    if not rows:
+        return {}, {}
+
+    min_date = min(r[2] for r in rows)
+    max_date = max(r[2] for r in rows)
+    closures = LabClosure.query.filter(
+        LabClosure.start_date <= max_date,
+        LabClosure.end_date >= min_date,
+    ).all()
+    holiday_dates = _parse_holiday_dates()
+
+    asset_work = {}
+    asset_all = {}
+    dept_work = {}
+    dept_all = {}
+
+    for aid, did, rec_date, kwh in rows:
+        val = float(kwh)
+        asset_all.setdefault(aid, []).append(val)
+        if did is not None:
+            dept_all.setdefault(did, []).append(val)
+
+        if is_working_day(rec_date, dept_id=did, closures=closures, holiday_dates=holiday_dates):
+            asset_work.setdefault(aid, []).append(val)
+            if did is not None:
+                dept_work.setdefault(did, []).append(val)
+
+    asset_avg_map = {}
+    for aid, vals in asset_all.items():
+        chosen = asset_work.get(aid) or vals
+        asset_avg_map[aid] = sum(chosen) / len(chosen)
+
+    dept_avg_map = {}
+    for did, vals in dept_all.items():
+        chosen = dept_work.get(did) or vals
+        dept_avg_map[did] = sum(chosen) / len(chosen)
+
+    return asset_avg_map, dept_avg_map
+
+
+def get_asset_green_metrics(asset, today=None):
+    """Fetch working-day energy/maintenance aggregates for `asset` and return Green-Grade."""
+    peers = [asset]
+    if asset.dept_id is not None:
+        peers = Asset.query.filter_by(dept_id=asset.dept_id).all() or [asset]
+
+    asset_avg_map, dept_avg_map = _working_day_avgs_for_assets(peers)
     est_kwh, _ = daily_energy(asset)
-    avg_daily_kwh = round(float(avg_row), 3) if avg_row is not None else est_kwh
+    avg_daily_kwh = round(asset_avg_map.get(asset.asset_id, est_kwh), 3)
 
     dept_avg_kwh = avg_daily_kwh
     if asset.dept_id is not None:
-        dept_row = (
-            db.session.query(func.avg(EnergyRecord.power_consumption))
-            .join(Asset, EnergyRecord.asset_id == Asset.asset_id)
-            .filter(Asset.dept_id == asset.dept_id)
-            .scalar()
-        )
-        if dept_row is not None:
-            dept_avg_kwh = round(float(dept_row), 3)
-        else:
-            peer_assets = Asset.query.filter_by(dept_id=asset.dept_id).all()
-            if peer_assets:
-                dept_avg_kwh = round(
-                    sum(daily_energy(p)[0] for p in peer_assets) / len(peer_assets), 3
-                )
+        if asset.dept_id in dept_avg_map:
+            dept_avg_kwh = round(dept_avg_map[asset.dept_id], 3)
+        elif peers:
+            dept_avg_kwh = round(
+                sum(daily_energy(p)[0] for p in peers) / len(peers), 3
+            )
 
     maint_count = Maintenance.query.filter_by(asset_id=asset.asset_id).count()
     report = green_score_breakdown(
@@ -137,24 +190,11 @@ def get_asset_green_metrics(asset, today=None):
 
 
 def get_green_metrics_map(assets, today=None):
-    """Return {asset_id: green_grade_report} for a sequence of assets using batch queries."""
+    """Return {asset_id: green_grade_report} using working-day-only averages."""
     if not assets:
         return {}
 
-    asset_avg_rows = (
-        db.session.query(EnergyRecord.asset_id, func.avg(EnergyRecord.power_consumption))
-        .group_by(EnergyRecord.asset_id)
-        .all()
-    )
-    asset_avg_map = {aid: float(avg) for aid, avg in asset_avg_rows if avg is not None}
-
-    dept_avg_rows = (
-        db.session.query(Asset.dept_id, func.avg(EnergyRecord.power_consumption))
-        .join(EnergyRecord, EnergyRecord.asset_id == Asset.asset_id)
-        .group_by(Asset.dept_id)
-        .all()
-    )
-    dept_avg_map = {did: float(avg) for did, avg in dept_avg_rows if did is not None and avg is not None}
+    asset_avg_map, dept_avg_map = _working_day_avgs_for_assets(assets)
 
     maint_rows = (
         db.session.query(Maintenance.asset_id, func.count(Maintenance.maint_id))

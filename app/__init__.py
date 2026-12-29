@@ -1,5 +1,6 @@
 from flask import Flask, render_template
 from flask_login import LoginManager
+from flask_mail import Mail
 from flask_migrate import Migrate
 
 from config import Config
@@ -8,6 +9,7 @@ from .cli import (
     cleanup_energy_command,
     create_admin_command,
     energy_audit_command,
+    recompute_energy_command,
     record_energy_command,
     train_models_command,
 )
@@ -16,6 +18,7 @@ from .services.energy_service import get_emission_settings
 
 migrate = Migrate()
 login_manager = LoginManager()
+mail = Mail()
 
 
 @login_manager.user_loader
@@ -33,6 +36,7 @@ def create_app(config_class=Config):
 
     db.init_app(app)
     migrate.init_app(app, db)
+    mail.init_app(app)
 
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
@@ -43,6 +47,7 @@ def create_app(config_class=Config):
         ai_models,
         assets,
         auth,
+        calendar,
         dashboard,
         departments,
         energy,
@@ -55,10 +60,12 @@ def create_app(config_class=Config):
 
     for bp in (
         auth.bp,
+        auth.reset_bp,
         assets.bp,
         assets.device_bp,
         maintenance.bp,
         energy.bp,
+        calendar.bp,
         ewaste.bp,
         dashboard.bp,
         reports.bp,
@@ -74,6 +81,7 @@ def create_app(config_class=Config):
     app.cli.add_command(energy_audit_command)
     app.cli.add_command(backfill_energy_command)
     app.cli.add_command(cleanup_energy_command)
+    app.cli.add_command(recompute_energy_command)
     app.cli.add_command(train_models_command)
 
     @app.context_processor

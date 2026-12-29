@@ -237,3 +237,71 @@ def test_ai_models_admin_only_403_for_lab_assistant_and_renders_for_admin(client
     sidebar_html = dash.data.decode("utf-8").split("</aside>")[0]
     assert "AI Models" not in sidebar_html
     assert 'href="/models"' not in sidebar_html
+
+
+def test_train_and_evaluate_contract_and_results_parsing(tmp_path, monkeypatch):
+    import joblib
+    from app.routes import ai_models
+    from ml import generate_data, train
+
+    assert callable(getattr(train, "train_and_evaluate", None))
+
+    # Existing docs/model_results.md must parse cleanly for the AI Models page
+    existing_parsed = ai_models._load_model_results_tables()
+    comp_headers, comp_rows = existing_parsed["comparison"]
+    assert comp_headers and comp_rows
+    assert existing_parsed["matrices"]
+
+    # Exercise train_and_evaluate into tmp_path without touching production model/report
+    csv_path = tmp_path / "maintenance.csv"
+    model_path = tmp_path / "model.joblib"
+    results_path = tmp_path / "model_results.md"
+
+    orig_gen = generate_data.generate_maintenance_csv
+    monkeypatch.setattr(
+        train,
+        "generate_maintenance_csv",
+        lambda output_path=csv_path: orig_gen(output_path=output_path, n=180, seed=7),
+    )
+
+    bundle = train.train_and_evaluate(
+        data_path=csv_path,
+        model_path=model_path,
+        results_path=results_path,
+        n_splits=2,
+    )
+
+    expected_keys = {
+        "model",
+        "features",
+        "classes",
+        "trained_on",
+        "rows",
+        "sklearn",
+        "name",
+        "data",
+    }
+    assert expected_keys.issubset(bundle.keys())
+    assert bundle["data"] == "synthetic"
+    assert bundle["rows"] == 180
+    assert csv_path.is_file()
+    assert model_path.is_file()
+    assert results_path.is_file()
+
+    saved_bundle = joblib.load(model_path)
+    assert expected_keys.issubset(saved_bundle.keys())
+    assert saved_bundle["name"] == bundle["name"]
+
+    report_text = results_path.read_text(encoding="utf-8")
+    assert "## Model Comparison" in report_text
+    assert "## Per-Model Confusion Matrices" in report_text
+    assert "Rule baseline (180 days)" in report_text
+    assert "synthetic data" in report_text.lower()
+
+    monkeypatch.setattr(ai_models, "RESULTS_PATH", results_path)
+    parsed = ai_models._load_model_results_tables()
+    new_headers, new_rows = parsed["comparison"]
+    assert "F1" in new_headers
+    assert "CV F1 mean" in new_headers
+    assert len(new_rows) == 5  # 4 classifiers + Rule baseline
+    assert len(parsed["matrices"]) == 4

@@ -7,7 +7,9 @@ from sqlalchemy import func
 from ..models import Asset, Department, DisposalRecord, EnergyRecord, Maintenance, db
 from ..services.energy_service import (
     ensure_all_energy_up_to_date,
+    get_carbon_reduction_plan,
     get_dashboard_energy_series,
+    get_energy_forecast,
 )
 from ..services.ewaste_service import WORKFLOW_STATES, is_storage_overdue
 from ..services.greengrade import get_green_metrics_map
@@ -91,6 +93,8 @@ def index():
     )
     all_assets = Asset.query.order_by(Asset.asset_id.asc()).all()
     pred_counts, needs_attention = get_dashboard_attention_data(all_assets, today=today)
+    forecast = get_energy_forecast(days=7, today=today)
+    carbon_plan = get_carbon_reduction_plan(days=30, today=today)
 
     return render_template(
         "dashboard/index.html",
@@ -111,6 +115,8 @@ def index():
         },
         pred_counts=pred_counts,
         needs_attention=needs_attention,
+        forecast=forecast,
+        carbon_plan=carbon_plan,
         overdue_maintenance=overdue_maintenance,
         upcoming_maintenance=upcoming_maintenance,
         open_repairs=open_repairs,

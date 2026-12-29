@@ -139,6 +139,27 @@ class AppSetting(db.Model):
     )
 
 
+class LabClosure(db.Model):
+    """Scheduled lab closure period (exam, vacation, holiday, maintenance)."""
+
+    __tablename__ = "lab_closure"
+
+    id = db.Column(db.Integer, primary_key=True)
+    department_id = db.Column(
+        db.Integer, db.ForeignKey("department.dept_id"), nullable=True
+    )
+    start_date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date, nullable=False)
+    reason = db.Column(db.String(80), nullable=False)
+    usage_level = db.Column(db.String(20), nullable=False, default="off")
+    idle_fraction = db.Column(db.Float, nullable=False, default=0.3)
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)
+    )
+
+    department = db.relationship("Department", backref="closures")
+
+
 class Recycler(db.Model):
     """Authorized e-waste recycler register."""
 

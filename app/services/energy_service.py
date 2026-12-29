@@ -1,4 +1,4 @@
-"""Single-source-of-truth energy series, catch-up, emission settings, audit, and backfill."""
+"""Single-source-of-truth energy model, LabClosure calendar logic, catch-up, backfill, forecast, and carbon plan."""
 
 import logging
 import random
@@ -6,9 +6,9 @@ from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from flask import current_app, has_app_context
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
-from ..models import AppSetting, Asset, EnergyRecord, db
+from ..models import AppSetting, Asset, EnergyRecord, LabClosure, db
 
 logger = logging.getLogger(__name__)
 
@@ -56,26 +56,121 @@ def _parse_holiday_dates(holidays=None):
     return parsed
 
 
-def estimate_daily_kwh_for_date(asset, rec_date, holiday_dates=None):
-    """Estimate daily kWh for an asset on rec_date with weekday/weekend pattern and seeded jitter.
+def _get_weekend_fraction_range():
+    """Return configurable (min_fraction, max_fraction) for weekends/holidays."""
+    if has_app_context():
+        lo = float(current_app.config.get("ENERGY_WEEKEND_MIN_FRACTION", 0.20))
+        hi = float(current_app.config.get("ENERGY_WEEKEND_MAX_FRACTION", 0.40))
+        if lo > hi:
+            lo, hi = hi, lo
+        return max(0.0, lo), min(1.0, hi)
+    return 0.20, 0.40
 
-    24-hour devices (daily_hours >= 24) have no weekend drop. Other devices drop
-    to 20-40% of baseline on weekends/holidays, with +/-5% seeded daily variation.
+
+def get_closures_overlapping(start_date, end_date, department_id=None):
+    """Return LabClosure rows overlapping [start_date, end_date]."""
+    if not has_app_context():
+        return []
+    query = LabClosure.query.filter(
+        LabClosure.start_date <= end_date,
+        LabClosure.end_date >= start_date,
+    )
+    if department_id is not None:
+        query = query.filter(
+            or_(
+                LabClosure.department_id == department_id,
+                LabClosure.department_id.is_(None),
+            )
+        )
+    return query.order_by(LabClosure.start_date.asc(), LabClosure.id.asc()).all()
+
+
+def closure_for_asset_day(closures, dept_id, day):
+    """Return the governing LabClosure for (dept_id, day) or None.
+
+    When multiple closures overlap the same day, 'off' overrides 'idle',
+    and lower idle_fraction wins among 'idle' closures.
     """
-    watts = asset.rated_watts or 0.0
-    hours = asset.daily_hours or 0.0
-    base_kwh = (float(watts) * float(hours)) / 1000.0
-    if base_kwh <= 0:
+    matching = [
+        c
+        for c in (closures or ())
+        if c.start_date <= day <= c.end_date
+        and (c.department_id is None or c.department_id == dept_id)
+    ]
+    if not matching:
+        return None
+    off_closures = [c for c in matching if (c.usage_level or "off").lower() == "off"]
+    if off_closures:
+        return off_closures[0]
+    return min(matching, key=lambda c: float(c.idle_fraction if c.idle_fraction is not None else 0.3))
+
+
+def is_working_day(day, dept_id=None, closures=None, holiday_dates=None):
+    """Return True if day is a working weekday (not a weekend, holiday, or lab closure)."""
+    if day is None:
+        return False
+    if day.weekday() >= 5:
+        return False
+    if holiday_dates and day in holiday_dates:
+        return False
+    active_closures = (
+        closures if closures is not None else get_closures_overlapping(day, day, department_id=dept_id)
+    )
+    if closure_for_asset_day(active_closures, dept_id, day) is not None:
+        return False
+    return True
+
+
+def expected_kwh(asset, day, closures=None, holiday_dates=None):
+    """Single source of truth for expected daily kWh for an asset on a given date.
+
+    - base = rated_watts * daily_hours / 1000
+    - Always-on devices (daily_hours >= 24) run at base regardless of weekends/closures.
+    - If day falls inside a LabClosure for the asset's dept (or all labs):
+      'off' -> 0.0; 'idle' -> base * idle_fraction.
+    - Otherwise weekday -> base, weekend/holiday -> configured 20-40% of base.
+    - Applies deterministic +/-5% seeded daily variation per asset and date.
+    """
+    watts = getattr(asset, "rated_watts", None)
+    hours = getattr(asset, "daily_hours", None)
+    if watts is None or watts <= 0 or hours is None or hours <= 0:
         return 0.0
 
-    rng = random.Random(f"green-compute-{asset.asset_id}-{rec_date.isoformat()}")
-    is_24h = float(hours) >= 24.0
-    is_off_day = (not is_24h) and (
-        rec_date.weekday() >= 5 or rec_date in (holiday_dates or set())
-    )
-    level = rng.uniform(0.20, 0.40) if is_off_day else 1.0
+    base_kwh = (float(watts) * float(hours)) / 1000.0
+    is_always_on = float(hours) >= 24.0
+    rng = random.Random(f"green-compute-{asset.asset_id}-{day.isoformat()}")
+
+    if is_always_on:
+        level = 1.0
+    else:
+        active_closures = (
+            closures
+            if closures is not None
+            else get_closures_overlapping(day, day, department_id=asset.dept_id)
+        )
+        closure = closure_for_asset_day(active_closures, asset.dept_id, day)
+        if closure is not None:
+            if (closure.usage_level or "off").lower() == "off":
+                return 0.0
+            level = max(
+                0.0,
+                min(1.0, float(closure.idle_fraction if closure.idle_fraction is not None else 0.3)),
+            )
+        else:
+            holidays = holiday_dates if holiday_dates is not None else _parse_holiday_dates()
+            if day.weekday() >= 5 or day in holidays:
+                lo, hi = _get_weekend_fraction_range()
+                level = rng.uniform(lo, hi)
+            else:
+                level = 1.0
+
     jitter = rng.uniform(0.95, 1.05)
     return round(base_kwh * level * jitter, 3)
+
+
+def estimate_daily_kwh_for_date(asset, rec_date, holiday_dates=None, closures=None):
+    """Backward-compatible wrapper around expected_kwh(asset, rec_date)."""
+    return expected_kwh(asset, rec_date, closures=closures, holiday_dates=holiday_dates)
 
 
 def create_initial_energy_record(asset, today=None, commit=True):
@@ -156,6 +251,7 @@ def _build_catchup_rows_for_asset(
     ref_today,
     factor,
     holiday_dates,
+    closures,
 ):
     """Return new EnergyRecord objects needed to catch an asset up to its service end date."""
     if asset.rated_watts is None or asset.rated_watts <= 0:
@@ -187,7 +283,7 @@ def _build_catchup_rows_for_asset(
         rec_date = start_date + timedelta(days=offset)
         if rec_date in existing_dates:
             continue
-        kwh = estimate_daily_kwh_for_date(asset, rec_date, holiday_dates=holiday_dates)
+        kwh = expected_kwh(asset, rec_date, closures=closures, holiday_dates=holiday_dates)
         co2 = round(kwh * factor, 3)
         new_rows.append(
             EnergyRecord(
@@ -204,17 +300,17 @@ def _build_catchup_rows_for_asset(
 
 
 def ensure_energy_up_to_date(asset, today=None, holidays=None):
-    """Create missing daily EnergyRecord rows from last record (or purchase date) up to today.
-
-    Uses bulk insert, is safe to call repeatedly, never overwrites existing rows,
-    and never writes rows before creation/purchase date or after the asset left service.
-    """
+    """Create missing daily EnergyRecord rows from last record (or created_at) up to today."""
     if asset is None or not asset.asset_id:
         return 0
 
     ref_today = today or date.today()
     factor = get_emission_factor()
     holiday_dates = _parse_holiday_dates(holidays)
+    max_days = _get_backfill_max_days()
+    closures = get_closures_overlapping(
+        ref_today - timedelta(days=max_days), ref_today, department_id=asset.dept_id
+    )
     existing_dates = {
         row[0]
         for row in db.session.query(EnergyRecord.date)
@@ -230,6 +326,7 @@ def ensure_energy_up_to_date(asset, today=None, holidays=None):
         ref_today=ref_today,
         factor=factor,
         holiday_dates=holiday_dates,
+        closures=closures,
     )
     if to_insert:
         db.session.bulk_save_objects(to_insert)
@@ -242,6 +339,8 @@ def ensure_all_energy_up_to_date(today=None, holidays=None):
     ref_today = today or date.today()
     factor = get_emission_factor()
     holiday_dates = _parse_holiday_dates(holidays)
+    max_days = _get_backfill_max_days()
+    closures = get_closures_overlapping(ref_today - timedelta(days=max_days), ref_today)
 
     existing_by_asset = {}
     for aid, rec_date in (
@@ -260,6 +359,7 @@ def ensure_all_energy_up_to_date(today=None, holidays=None):
                 ref_today=ref_today,
                 factor=factor,
                 holiday_dates=holiday_dates,
+                closures=closures,
             )
         )
 
@@ -280,13 +380,35 @@ def _classify_record_status(rec):
     return "estimated"
 
 
-def get_energy_series(asset, days=30, today=None):
-    """Return the single-source-of-truth daily energy series and baseline for an asset.
+def _build_closure_bands(day_reasons):
+    """Group contiguous (idx, reason) entries into bands labeled 'Lab closed (<reason>)'."""
+    bands = []
+    current = None
+    for idx, reason in day_reasons:
+        if reason is None:
+            if current is not None:
+                bands.append(current)
+                current = None
+            continue
+        label = f"Lab closed ({reason})"
+        if current is not None and current["reason"] == reason and current["end_idx"] == idx - 1:
+            current["end_idx"] = idx
+        else:
+            if current is not None:
+                bands.append(current)
+            current = {
+                "start_idx": idx,
+                "end_idx": idx,
+                "reason": reason,
+                "label": label,
+            }
+    if current is not None:
+        bands.append(current)
+    return bands
 
-    Always returns recorded rows if any exist, fills gaps with projected baseline when
-    rated_watts and daily_hours are > 0, or returns an instructional message and logs
-    to the terminal when no data can be shown. Does not persist projected days.
-    """
+
+def get_energy_series(asset, days=30, today=None):
+    """Return single-source-of-truth daily energy series, calendar closure bands, and baseline."""
     settings = get_emission_settings()
     factor = float(settings.emission_factor)
     has_real_source = (
@@ -308,6 +430,8 @@ def get_energy_series(asset, days=30, today=None):
 
     ref_date = today or date.today()
     start_date = ref_date - timedelta(days=days - 1)
+    holiday_dates = _parse_holiday_dates()
+    closures = get_closures_overlapping(start_date, ref_date, department_id=asset.dept_id)
 
     rows = (
         EnergyRecord.query.filter(
@@ -336,6 +460,8 @@ def get_energy_series(asset, days=30, today=None):
             "all_projected": False,
             "has_recorded": False,
             "has_backfilled": False,
+            "has_closures": False,
+            "closure_bands": [],
             "dates": [],
             "short_dates": [],
             "recorded_estimated_kwh": [],
@@ -364,40 +490,42 @@ def get_energy_series(asset, days=30, today=None):
     )
 
     points = []
-    if has_valid_specs:
-        for offset in range(days):
-            d = start_date + timedelta(days=offset)
-            rec = by_date.get(d)
-            if rec is not None:
-                kwh = round(float(rec.power_consumption or 0.0), 3)
-                co2 = round(float(rec.carbon_emission or 0.0), 3)
-                status = _classify_record_status(rec)
-            else:
-                kwh = baseline_kwh
-                co2 = baseline_co2
-                status = "projected"
+    day_reasons = []
+    date_list = (
+        [start_date + timedelta(days=offset) for offset in range(days)]
+        if has_valid_specs
+        else sorted(by_date.keys())
+    )
 
-            points.append(
-                {
-                    "date": d.isoformat(),
-                    "short_date": d.strftime("%d %b"),
-                    "kwh": kwh,
-                    "co2": co2,
-                    "status": status,
-                }
-            )
-    else:
-        for d in sorted(by_date.keys()):
-            rec = by_date[d]
-            points.append(
-                {
-                    "date": d.isoformat(),
-                    "short_date": d.strftime("%d %b"),
-                    "kwh": round(float(rec.power_consumption or 0.0), 3),
-                    "co2": round(float(rec.carbon_emission or 0.0), 3),
-                    "status": _classify_record_status(rec),
-                }
-            )
+    for idx, d in enumerate(date_list):
+        closure = closure_for_asset_day(closures, asset.dept_id, d)
+        closure_reason = closure.reason if closure else None
+        day_reasons.append((idx, closure_reason))
+
+        rec = by_date.get(d)
+        if rec is not None:
+            kwh = round(float(rec.power_consumption or 0.0), 3)
+            co2 = round(float(rec.carbon_emission or 0.0), 3)
+            status = _classify_record_status(rec)
+        else:
+            kwh = expected_kwh(asset, d, closures=closures, holiday_dates=holiday_dates)
+            co2 = round(kwh * factor, 3)
+            status = "projected"
+
+        points.append(
+            {
+                "date": d.isoformat(),
+                "short_date": d.strftime("%d %b"),
+                "kwh": kwh,
+                "co2": co2,
+                "status": status,
+                "closed": closure is not None,
+                "closure_reason": closure_reason,
+            }
+        )
+
+    closure_bands = _build_closure_bands(day_reasons)
+    has_closures = bool(closure_bands)
 
     recorded_points = [p for p in points if p["status"] != "projected"]
     has_recorded_estimated = any(p["status"] == "estimated" for p in points)
@@ -444,6 +572,15 @@ def get_energy_series(asset, days=30, today=None):
                 "color": "#94A3B8",
             }
         )
+    if has_closures:
+        legend_items.append(
+            {
+                "key": "closed",
+                "label": "Lab closed",
+                "style": "band",
+                "color": "#FDE68A",
+            }
+        )
 
     projected_kwh = [p["kwh"] if p["status"] == "projected" else None for p in points]
     last_recorded_idx = None
@@ -470,6 +607,8 @@ def get_energy_series(asset, days=30, today=None):
         "all_projected": all_projected,
         "has_recorded": has_recorded,
         "has_backfilled": has_backfilled,
+        "has_closures": has_closures,
+        "closure_bands": closure_bands,
         "dates": [p["date"] for p in points],
         "short_dates": [p["short_date"] for p in points],
         "recorded_estimated_kwh": [
@@ -525,12 +664,13 @@ def audit_energy_assets():
 
 
 def backfill_energy_records(days=30, missing_only=True, end_date=None, holidays=None):
-    """Backfill realistic estimated EnergyRecord rows without overwriting existing rows."""
+    """Backfill realistic estimated EnergyRecord rows without overwriting existing/metered rows."""
     ref_end = end_date or date.today()
     max_days = _get_backfill_max_days()
     effective_days = min(max(1, int(days)), max_days)
     factor = get_emission_factor()
     holiday_dates = _parse_holiday_dates(holidays)
+    closures = get_closures_overlapping(ref_end - timedelta(days=effective_days - 1), ref_end)
     existing_pairs = set(
         db.session.query(EnergyRecord.asset_id, EnergyRecord.date).all()
     )
@@ -556,7 +696,7 @@ def backfill_energy_records(days=30, missing_only=True, end_date=None, holidays=
                 continue
             if (asset.asset_id, rec_date) in existing_pairs:
                 continue
-            kwh = estimate_daily_kwh_for_date(asset, rec_date, holiday_dates=holiday_dates)
+            kwh = expected_kwh(asset, rec_date, closures=closures, holiday_dates=holiday_dates)
             co2 = round(kwh * factor, 3)
             to_insert.append(
                 EnergyRecord(
@@ -576,6 +716,56 @@ def backfill_energy_records(days=30, missing_only=True, end_date=None, holidays=
     return len(to_insert)
 
 
+def _recompute_query(from_date, to_date, department_id=None):
+    """Build query matching estimated/backfilled EnergyRecord rows in [from_date, to_date]."""
+    query = EnergyRecord.query.join(Asset).filter(
+        EnergyRecord.date.isnot(None),
+        EnergyRecord.date >= from_date,
+        EnergyRecord.date <= to_date,
+        or_(EnergyRecord.source.is_(None), EnergyRecord.source != "metered"),
+    )
+    if department_id is not None:
+        query = query.filter(Asset.dept_id == department_id)
+    return query
+
+
+def count_recompute_energy_records(from_date, to_date, department_id=None):
+    """Return number of estimated/backfilled rows eligible for recomputation."""
+    return _recompute_query(from_date, to_date, department_id=department_id).count()
+
+
+def recompute_energy_records(from_date, to_date, department_id=None):
+    """Regenerate only estimated/backfilled EnergyRecord rows using expected_kwh.
+
+    Never touches rows where source == 'metered'.
+    """
+    rows = _recompute_query(from_date, to_date, department_id=department_id).all()
+    if not rows:
+        return 0
+
+    factor = get_emission_factor()
+    holiday_dates = _parse_holiday_dates()
+    closures = get_closures_overlapping(from_date, to_date, department_id=department_id)
+
+    for rec in rows:
+        if rec.asset is None or rec.date is None:
+            continue
+        kwh = expected_kwh(
+            rec.asset, rec.date, closures=closures, holiday_dates=holiday_dates
+        )
+        factor_used = (
+            float(rec.emission_factor_used)
+            if rec.emission_factor_used is not None
+            else factor
+        )
+        rec.power_consumption = kwh
+        rec.carbon_emission = round(kwh * factor_used, 3)
+        rec.source = "estimated"
+
+    db.session.commit()
+    return len(rows)
+
+
 def _cleanup_query(older_than_days=90, today=None):
     """Build query matching backfilled=True rows strictly older than older_than_days."""
     cutoff = (today or date.today()) - timedelta(days=int(older_than_days))
@@ -593,10 +783,7 @@ def count_cleanup_energy_records(older_than_days=90, today=None):
 
 
 def cleanup_energy_records(older_than_days=90, backfilled_only=True, today=None):
-    """Delete backfilled=True EnergyRecord rows older than older_than_days.
-
-    Never deletes rows where backfilled is False.
-    """
+    """Delete backfilled=True EnergyRecord rows older than older_than_days."""
     _cutoff, query = _cleanup_query(older_than_days=older_than_days, today=today)
     deleted = query.delete(synchronize_session=False)
     db.session.commit()
@@ -604,7 +791,7 @@ def cleanup_energy_records(older_than_days=90, backfilled_only=True, today=None)
 
 
 def get_dashboard_energy_series(range_key="30d", days=None, today=None):
-    """Return dashboard Energy & Carbon series with range, weekly rollups, and reporting counts."""
+    """Return dashboard Energy & Carbon series with closures and working-day-only averages."""
     ref_today = today or date.today()
     settings = get_emission_settings()
     factor = float(settings.emission_factor)
@@ -651,6 +838,14 @@ def get_dashboard_energy_series(range_key="30d", days=None, today=None):
     incomplete_today = not today_complete
     start_date = ref_today - timedelta(days=window_days - 1)
 
+    holiday_dates = _parse_holiday_dates()
+    closures = (
+        get_closures_overlapping(start_date, end_date)
+        if start_date <= end_date
+        else []
+    )
+    all_asset_depts = dict(db.session.query(Asset.asset_id, Asset.dept_id).all())
+
     rows = []
     if start_date <= end_date:
         rows = (
@@ -682,16 +877,33 @@ def get_dashboard_energy_series(range_key="30d", days=None, today=None):
         if (getattr(rec, "source", None) or "estimated") != "metered":
             all_metered = False
 
+        dept_id = all_asset_depts.get(rec.asset_id)
+        row_is_working = is_working_day(
+            rec.date, dept_id=dept_id, closures=closures, holiday_dates=holiday_dates
+        )
+
         bucket_date = (
             rec.date - timedelta(days=rec.date.weekday()) if is_weekly else rec.date
         )
         bucket = buckets.setdefault(
-            bucket_date, {"kwh": 0.0, "co2": 0.0, "assets": set()}
+            bucket_date,
+            {
+                "kwh": 0.0,
+                "co2": 0.0,
+                "assets": set(),
+                "working_kwh": 0.0,
+                "working_co2": 0.0,
+                "working_asset_days": 0,
+            },
         )
         bucket["kwh"] += row_kwh
         bucket["co2"] += row_co2
         if rec.asset_id is not None:
             bucket["assets"].add(rec.asset_id)
+        if row_is_working:
+            bucket["working_kwh"] += row_kwh
+            bucket["working_co2"] += row_co2
+            bucket["working_asset_days"] += 1
 
     sorted_dates = sorted(buckets.keys())
     dates_out = []
@@ -701,19 +913,51 @@ def get_dashboard_energy_series(range_key="30d", days=None, today=None):
     avg_kwh_out = []
     avg_co2_out = []
     reporting_out = []
+    is_working_out = []
+    day_reasons = []
 
-    for b_date in sorted_dates:
+    for idx, b_date in enumerate(sorted_dates):
         b = buckets[b_date]
         reporting = len(b["assets"])
         dates_out.append(b_date.isoformat())
         labels_out.append(b_date.strftime("%d %b"))
-        kwh_val = round(b["kwh"], 2)
-        co2_val = round(b["co2"], 2)
-        kwh_out.append(kwh_val)
-        co2_out.append(co2_val)
+        kwh_out.append(round(b["kwh"], 2))
+        co2_out.append(round(b["co2"], 2))
         reporting_out.append(reporting)
-        avg_kwh_out.append(round(b["kwh"] / reporting, 3) if reporting else 0.0)
-        avg_co2_out.append(round(b["co2"] / reporting, 3) if reporting else 0.0)
+
+        if is_weekly:
+            week_end = b_date + timedelta(days=6)
+            week_closures = [
+                c
+                for c in closures
+                if c.start_date <= week_end and c.end_date >= b_date
+            ]
+            c_reason = week_closures[0].reason if week_closures else None
+            day_reasons.append((idx, c_reason))
+            has_work = b["working_asset_days"] > 0
+            is_working_out.append(has_work)
+            avg_kwh_out.append(
+                round(b["working_kwh"] / b["working_asset_days"], 3) if has_work else None
+            )
+            avg_co2_out.append(
+                round(b["working_co2"] / b["working_asset_days"], 3) if has_work else None
+            )
+        else:
+            day_closures = [
+                c for c in closures if c.start_date <= b_date <= c.end_date
+            ]
+            c_reason = day_closures[0].reason if day_closures else None
+            day_reasons.append((idx, c_reason))
+            has_work = b["working_asset_days"] > 0 and b_date.weekday() < 5 and b_date not in holiday_dates
+            is_working_out.append(has_work)
+            avg_kwh_out.append(
+                round(b["working_kwh"] / b["working_asset_days"], 3) if has_work else None
+            )
+            avg_co2_out.append(
+                round(b["working_co2"] / b["working_asset_days"], 3) if has_work else None
+            )
+
+    closure_bands = _build_closure_bands(day_reasons)
 
     return {
         "range": normalized_range,
@@ -726,6 +970,9 @@ def get_dashboard_energy_series(range_key="30d", days=None, today=None):
         "avg_kwh": avg_kwh_out,
         "avg_co2": avg_co2_out,
         "assets_reporting": reporting_out,
+        "is_working_day": is_working_out,
+        "has_closures": bool(closure_bands),
+        "closure_bands": closure_bands,
         "kwh_axis_label": "kWh per week" if is_weekly else "kWh per day",
         "co2_axis_label": "kg CO2 per week" if is_weekly else "kg CO2 per day",
         "incomplete_today": incomplete_today,
@@ -736,4 +983,151 @@ def get_dashboard_energy_series(range_key="30d", days=None, today=None):
         "factor_year": settings.factor_year,
         "is_placeholder": not has_real_source,
         "factor_text": factor_text,
+    }
+
+
+def get_energy_forecast(days=7, today=None):
+    """Return a forward N-day energy & carbon forecast respecting LabClosures & weekends."""
+    ref_today = today or date.today()
+    start_date = ref_today + timedelta(days=1)
+    end_date = ref_today + timedelta(days=days)
+    factor = get_emission_factor()
+    holiday_dates = _parse_holiday_dates()
+    closures = get_closures_overlapping(start_date, end_date)
+    operational_assets = Asset.query.filter(
+        Asset.status.in_(["Active", "Repair"])
+    ).all()
+
+    forecast_days = []
+    total_kwh = 0.0
+    total_co2 = 0.0
+    closed_days_count = 0
+
+    for offset in range(1, days + 1):
+        d = ref_today + timedelta(days=offset)
+        day_kwh = 0.0
+        for asset in operational_assets:
+            day_kwh += expected_kwh(
+                asset, d, closures=closures, holiday_dates=holiday_dates
+            )
+        day_kwh_r = round(day_kwh, 3)
+        day_co2_r = round(day_kwh * factor, 3)
+        total_kwh += day_kwh_r
+        total_co2 += day_co2_r
+
+        day_closures = [c for c in closures if c.start_date <= d <= c.end_date]
+        if day_closures:
+            closed_days_count += 1
+        reasons = sorted({c.reason for c in day_closures})
+        forecast_days.append(
+            {
+                "date": d.isoformat(),
+                "short_date": d.strftime("%d %b"),
+                "kwh": day_kwh_r,
+                "co2": day_co2_r,
+                "closed": bool(day_closures),
+                "closure_reasons": reasons,
+            }
+        )
+
+    return {
+        "days": forecast_days,
+        "total_kwh": round(total_kwh, 2),
+        "total_co2": round(total_co2, 2),
+        "closed_days_count": closed_days_count,
+        "emission_factor": factor,
+    }
+
+
+def get_carbon_reduction_plan(days=30, today=None):
+    """Identify wasted energy on closures (including idle PCs with telemetry) & weekends."""
+    ref_today = today or date.today()
+    start_date = ref_today - timedelta(days=days - 1)
+    factor = get_emission_factor()
+    closures = get_closures_overlapping(start_date, ref_today)
+
+    metered_rows = (
+        EnergyRecord.query.join(Asset)
+        .filter(
+            EnergyRecord.date.isnot(None),
+            EnergyRecord.date >= start_date,
+            EnergyRecord.date <= ref_today,
+            EnergyRecord.source == "metered",
+            EnergyRecord.power_consumption > 0,
+        )
+        .order_by(EnergyRecord.date.desc())
+        .all()
+    )
+
+    closure_waste_kwh = 0.0
+    closure_waste_co2 = 0.0
+    weekend_waste_kwh = 0.0
+    weekend_waste_co2 = 0.0
+    wasted_items = []
+    seen_closure_assets = set()
+
+    for rec in metered_rows:
+        asset = rec.asset
+        if asset is None or rec.date is None:
+            continue
+        # Always-on devices (servers/routers, daily_hours >= 24) are intentionally on 24/7
+        if asset.daily_hours is not None and float(asset.daily_hours) >= 24.0:
+            continue
+
+        row_kwh = float(rec.power_consumption or 0.0)
+        row_factor = (
+            float(rec.emission_factor_used)
+            if rec.emission_factor_used is not None
+            else factor
+        )
+        row_co2 = row_kwh * row_factor
+
+        closure = closure_for_asset_day(closures, asset.dept_id, rec.date)
+        if closure is not None:
+            # Even if the closure is 'idle' (or 'off'), a non-24h PC left on/idle with
+            # metered telemetry counts as wasted energy during a lab closure.
+            closure_waste_kwh += row_kwh
+            closure_waste_co2 += row_co2
+            wasted_items.append(
+                {
+                    "asset": asset,
+                    "date": rec.date,
+                    "kwh": round(row_kwh, 3),
+                    "co2": round(row_co2, 3),
+                    "reason": f"On/idle during lab closure ({closure.reason})",
+                }
+            )
+            seen_closure_assets.add(asset.asset_name)
+        elif rec.date.weekday() >= 5:
+            exp = expected_kwh(asset, rec.date, closures=closures)
+            if row_kwh > exp * 1.1:
+                excess_kwh = row_kwh - exp
+                weekend_waste_kwh += excess_kwh
+                weekend_waste_co2 += excess_kwh * row_factor
+
+    recommendations = []
+    if closure_waste_kwh > 0:
+        recommendations.append(
+            f"Shut down computers during scheduled lab closures ({', '.join(sorted(seen_closure_assets))}): "
+            f"saves {round(closure_waste_kwh, 2)} kWh ({round(closure_waste_co2, 2)} kg CO2)."
+        )
+    if weekend_waste_kwh > 0:
+        recommendations.append(
+            f"Enable automated weekend power-off policies: saves {round(weekend_waste_kwh, 2)} kWh "
+            f"({round(weekend_waste_co2, 2)} kg CO2) in weekend idle excess."
+        )
+    if not recommendations:
+        recommendations.append(
+            "No closure-day or weekend telemetry waste detected; keep auto-shutdown enabled for upcoming closures."
+        )
+
+    return {
+        "closure_waste_kwh": round(closure_waste_kwh, 3),
+        "closure_waste_co2": round(closure_waste_co2, 3),
+        "weekend_waste_kwh": round(weekend_waste_kwh, 3),
+        "weekend_waste_co2": round(weekend_waste_co2, 3),
+        "total_avoidable_kwh": round(closure_waste_kwh + weekend_waste_kwh, 3),
+        "total_avoidable_co2": round(closure_waste_co2 + weekend_waste_co2, 3),
+        "wasted_items": wasted_items,
+        "recommendations": recommendations,
     }

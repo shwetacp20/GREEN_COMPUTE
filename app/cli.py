@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 import sys
 
@@ -11,6 +12,8 @@ from .services.energy_service import (
     backfill_energy_records,
     cleanup_energy_records,
     count_cleanup_energy_records,
+    count_recompute_energy_records,
+    recompute_energy_records,
 )
 from .services.predictor import reload_model
 
@@ -140,3 +143,32 @@ def train_models_command():
         f"Trained {bundle['name']} on {bundle['rows']} synthetic rows "
         f"(saved ml/model.joblib and docs/model_results.md)."
     )
+
+
+@click.command("recompute-energy")
+@click.option("--from", "from_raw", required=True, help="Start date (YYYY-MM-DD).")
+@click.option("--to", "to_raw", required=True, help="End date (YYYY-MM-DD).")
+@with_appcontext
+def recompute_energy_command(from_raw, to_raw):
+    """Regenerate estimated/backfilled EnergyRecord rows in [from, to] without touching metered rows."""
+    try:
+        from_date = date.fromisoformat(from_raw.strip())
+        to_date = date.fromisoformat(to_raw.strip())
+    except ValueError as exc:
+        raise click.ClickException("Dates must be in YYYY-MM-DD format.") from exc
+
+    if to_date < from_date:
+        raise click.ClickException("--to date cannot be before --from date.")
+
+    count = count_recompute_energy_records(from_date, to_date)
+    click.echo(
+        f"Found {count} estimated/backfilled row(s) between {from_date.isoformat()} and {to_date.isoformat()}."
+    )
+    if count == 0:
+        return
+    if not click.confirm(f"Recompute {count} estimated energy row(s)?", default=False):
+        click.echo("Recompute cancelled. No rows modified.")
+        return
+
+    updated = recompute_energy_records(from_date, to_date)
+    click.echo(f"Recomputed {updated} estimated energy row(s) (metered rows untouched).")

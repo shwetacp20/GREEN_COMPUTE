@@ -94,14 +94,21 @@
       </div>
     </div>
     <div class="actions-row" style="justify-content: space-between; margin-bottom: 0.4rem; font-size: 11px; color: var(--text-muted);">
-      <label style="display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 500; margin: 0;">
-        <input id="energyAvgToggle" type="checkbox" style="width: auto;">
-        Avg per reporting asset
+      <label title="Averages use working days only" style="display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 500; margin: 0; cursor: pointer;">
+        <input id="energyAvgToggle" type="checkbox" style="width: auto;" title="Averages use working days only">
+        <span>Avg per reporting asset</span>
+        <span title="Averages use working days only" style="font-size: 10.5px; color: var(--text-muted);">(working days only)</span>
       </label>
       <span id="energyReportingLabel">Assets reporting: &mdash;</span>
     </div>
     <div class="chart-box" style="height: 210px; position: relative;">
       <canvas id="energyChart"></canvas>
+    </div>
+    <div id="energyDashboardLegend" style="display: none; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-top: 0.45rem; font-size: 11px; color: var(--text-muted);">
+      <span id="energyClosedLegendItem" style="display: none; align-items: center; gap: 0.35rem;">
+        <span style="display: inline-block; width: 14px; height: 10px; background: rgba(254, 243, 199, 0.85); border: 1px solid #F59E0B; border-radius: 2px;"></span>
+        <span>Lab closed</span>
+      </span>
     </div>
     <div style="margin-top: 0.4rem; font-size: 11px; color: var(--text-muted); line-height: 1.4;">
       <div id="energyIncompleteNote" style="display: none;">Today's readings are still being collected</div>
@@ -206,6 +213,95 @@
       </div>
     {% else %}
       <p class="empty-state">No maintenance due in the next 30 days.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="page-header" style="margin-bottom: 0.5rem;">
+      <h2 style="margin: 0;">7-Day Energy Forecast</h2>
+      <span class="badge badge-info">Calendar-aware</span>
+    </div>
+    <p class="subtitle" style="margin-bottom: 0.6rem; font-size: 12px;">
+      Next 7 days projected total: <strong>{{ forecast.total_kwh }} kWh</strong>
+      ({{ forecast.total_co2 }} kg CO<sub>2</sub>)
+      {% if forecast.closed_days_count %}
+        &middot; Includes {{ forecast.closed_days_count }} scheduled closure day(s)
+      {% endif %}
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Expected (kWh)</th>
+            <th>Est. Carbon (kg)</th>
+            <th>Calendar</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fd in forecast.days %}
+            <tr>
+              <td>{{ fd.short_date }}</td>
+              <td>{{ fd.kwh }}</td>
+              <td>{{ fd.co2 }}</td>
+              <td>
+                {% if fd.closed %}
+                  <span class="badge badge-amber">Lab closed ({{ fd.closure_reasons | join(', ') }})</span>
+                {% else %}
+                  <span class="badge badge-staff">Regular</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="page-header" style="margin-bottom: 0.5rem;">
+      <h2 style="margin: 0;">Carbon Reduction Plan</h2>
+      <a class="btn btn-sm" href="{{ url_for('calendar.index') }}">Lab Calendar</a>
+    </div>
+    <p class="subtitle" style="margin-bottom: 0.6rem; font-size: 12px;">
+      Avoidable closure/idle &amp; weekend waste (last 30d):
+      <strong>{{ carbon_plan.total_avoidable_kwh }} kWh</strong>
+      ({{ carbon_plan.total_avoidable_co2 }} kg CO<sub>2</sub>)
+    </p>
+    <ul style="margin: 0 0 0.65rem 1.1rem; padding: 0; font-size: 12px; color: var(--text-muted); line-height: 1.45;">
+      {% for rec in carbon_plan.recommendations %}
+        <li>{{ rec }}</li>
+      {% endfor %}
+    </ul>
+    {% if carbon_plan.wasted_items %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Date</th>
+              <th>Wasted (kWh)</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for w in carbon_plan.wasted_items[:5] %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('assets.detail_asset', asset_id=w.asset.asset_id) }}">
+                    <strong>{{ w.asset.asset_name }}</strong>
+                  </a>
+                </td>
+                <td>{{ w.date.isoformat() }}</td>
+                <td>{{ w.kwh }}</td>
+                <td>{{ w.reason }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     {% endif %}
   </section>
 </div>
@@ -348,8 +444,40 @@
     const incompleteEl = document.getElementById("energyIncompleteNote");
     const backfilledEl = document.getElementById("energyBackfilledNote");
     const footerEl = document.getElementById("energyFactorFooter");
+    const dashLegendEl = document.getElementById("energyDashboardLegend");
+    const closedLegendEl = document.getElementById("energyClosedLegendItem");
     let energyChartInstance = null;
     let lastEnergyPayload = null;
+
+    const closureBandPlugin = {
+      id: "closureBandPlugin",
+      beforeDatasetsDraw: function (chart) {
+        const bands = chart.config._closureBands || [];
+        if (!bands.length) return;
+        const ctx = chart.ctx;
+        const xScale = chart.scales.x;
+        const area = chart.chartArea;
+        if (!xScale || !area) return;
+
+        ctx.save();
+        bands.forEach(function (band) {
+          const xStart = xScale.getPixelForValue(band.start_idx);
+          const xEnd = xScale.getPixelForValue(band.end_idx);
+          const step = bands.length > 0 && xScale.ticks && xScale.ticks.length > 1
+            ? Math.abs(xScale.getPixelForValue(1) - xScale.getPixelForValue(0)) * 0.45
+            : 10;
+          const left = Math.max(area.left, Math.min(xStart, xEnd) - step);
+          const right = Math.min(area.right, Math.max(xStart, xEnd) + step);
+          ctx.fillStyle = "rgba(254, 243, 199, 0.55)";
+          ctx.fillRect(left, area.top, Math.max(4, right - left), area.bottom - area.top);
+
+          ctx.fillStyle = "#92400E";
+          ctx.font = "10px Inter, sans-serif";
+          ctx.fillText(band.label, left + 4, area.top + 12);
+        });
+        ctx.restore();
+      },
+    };
 
     function renderEnergyChart(d) {
       lastEnergyPayload = d;
@@ -395,12 +523,19 @@
       if (footerEl) {
         footerEl.textContent = d.factor_text || "";
       }
+      if (dashLegendEl && closedLegendEl) {
+        const hasCls = Boolean(d.has_closures);
+        dashLegendEl.style.display = hasCls ? "flex" : "none";
+        closedLegendEl.style.display = hasCls ? "inline-flex" : "none";
+      }
 
       if (energyChartInstance) {
         energyChartInstance.destroy();
       }
       energyChartInstance = new Chart(document.getElementById("energyChart"), {
         type: "line",
+        plugins: [closureBandPlugin],
+        _closureBands: d.closure_bands || [],
         data: {
           labels: d.labels || d.dates,
           datasets: [
@@ -414,6 +549,7 @@
               pointRadius: 0,
               pointHoverRadius: 4,
               tension: 0.35,
+              spanGaps: useAvg,
               fill: true,
             },
           ],

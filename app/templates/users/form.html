@@ -39,12 +39,18 @@
       <div class="form-grid">
         <div class="form-group">
           <label for="password">Password *</label>
-          <input id="password" name="password" type="password" minlength="6" required>
+          <div class="password-input-wrap">
+            <input id="password" name="password" type="password" minlength="6" required>
+            {% with target_id='password' %}{% include '_password_toggle.html' %}{% endwith %}
+          </div>
         </div>
 
         <div class="form-group">
           <label for="confirm_password">Confirm Password *</label>
-          <input id="confirm_password" name="confirm_password" type="password" minlength="6" required>
+          <div class="password-input-wrap">
+            <input id="confirm_password" name="confirm_password" type="password" minlength="6" required>
+            {% with target_id='confirm_password' %}{% include '_password_toggle.html' %}{% endwith %}
+          </div>
         </div>
       </div>
     {% endif %}
