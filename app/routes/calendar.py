@@ -10,7 +10,6 @@ from .auth import role_required
 bp = Blueprint("calendar", __name__, url_prefix="/calendar")
 
 CLOSURE_REASONS = ["Exam", "Vacation", "Holiday", "Maintenance"]
-USAGE_LEVELS = ["off", "idle"]
 
 
 def _parse_closure_form(form):
@@ -20,8 +19,6 @@ def _parse_closure_form(form):
     start_raw = form.get("start_date", "").strip()
     end_raw = form.get("end_date", "").strip()
     reason = form.get("reason", "").strip()
-    usage_level = form.get("usage_level", "off").strip().lower()
-    idle_raw = form.get("idle_fraction", "0.3").strip()
 
     department_id = None
     if dept_raw:
@@ -52,24 +49,11 @@ def _parse_closure_form(form):
     if not reason:
         errors.append("Closure reason is required.")
 
-    if usage_level not in USAGE_LEVELS:
-        errors.append("Usage level must be 'off' or 'idle'.")
-
-    try:
-        idle_fraction = float(idle_raw) if idle_raw != "" else 0.3
-        if not 0.0 <= idle_fraction <= 1.0:
-            errors.append("Idle fraction must be between 0.0 and 1.0.")
-    except ValueError:
-        idle_fraction = 0.3
-        errors.append("Idle fraction must be a valid number.")
-
     return errors, {
         "department_id": department_id,
         "start_date": start_date,
         "end_date": end_date,
         "reason": reason[:80],
-        "usage_level": usage_level,
-        "idle_fraction": idle_fraction,
     }
 
 
@@ -198,8 +182,6 @@ def edit_closure(closure_id):
         closure.start_date = values["start_date"]
         closure.end_date = values["end_date"]
         closure.reason = values["reason"]
-        closure.usage_level = values["usage_level"]
-        closure.idle_fraction = values["idle_fraction"]
         db.session.commit()
 
         recompute_dept = (

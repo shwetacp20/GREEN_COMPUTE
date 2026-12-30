@@ -8,21 +8,36 @@ from app.services.energy_service import (
     get_dashboard_energy_series,
     get_energy_forecast,
     get_energy_series,
+    recompute_existing_closures_energy,
 )
 from app.services.greengrade import get_asset_green_metrics
 from tests.conftest import login_as
 
 
-def test_expected_kwh_respects_off_idle_always_on_and_weekend(app):
-    # Use a fixed Monday weekday
+def test_expected_kwh_closure_dept_all_labs_and_always_on(app):
+    # Fixed weekdays in Dec 2026
     monday = date(2026, 12, 28)
     tuesday = date(2026, 12, 29)
 
     with app.app_context():
-        dept = Department.query.first()
-        pc = Asset(
-            asset_name="CAL-PC-01",
-            dept_id=dept.dept_id,
+        depts = Department.query.order_by(Department.dept_id.asc()).all()
+        dept_a = depts[0]
+        dept_b = depts[1] if len(depts) > 1 else Department(dept_name="Physics Lab")
+        if dept_b.dept_id is None:
+            db.session.add(dept_b)
+            db.session.flush()
+
+        pc_a = Asset(
+            asset_name="CAL-PC-A",
+            dept_id=dept_a.dept_id,
+            type="PC",
+            rated_watts=200.0,
+            daily_hours=5.0,  # base = 1.0 kWh
+            status="Active",
+        )
+        pc_b = Asset(
+            asset_name="CAL-PC-B",
+            dept_id=dept_b.dept_id,
             type="PC",
             rated_watts=200.0,
             daily_hours=5.0,  # base = 1.0 kWh
@@ -30,39 +45,37 @@ def test_expected_kwh_respects_off_idle_always_on_and_weekend(app):
         )
         server = Asset(
             asset_name="CAL-SRV-24H",
-            dept_id=dept.dept_id,
+            dept_id=dept_a.dept_id,
             type="Server",
             rated_watts=100.0,
             daily_hours=24.0,  # base = 2.4 kWh, always-on
             status="Active",
         )
-        db.session.add_all([pc, server])
+        db.session.add_all([pc_a, pc_b, server])
         db.session.flush()
 
-        # Closure 1: "off" on Monday for this dept -> PC gives 0.0, 24h server unaffected
-        c_off = LabClosure(
-            department_id=dept.dept_id,
+        # Department-specific closure on Monday for dept_a -> pc_a is 0.0, pc_b is normal, server unaffected
+        c_dept = LabClosure(
+            department_id=dept_a.dept_id,
             start_date=monday,
             end_date=monday,
             reason="Exam",
-            usage_level="off",
-            idle_fraction=0.3,
         )
-        # Closure 2: "idle" (fraction 0.25) on Tuesday for All Labs -> PC ~ 0.25 (±5%), server ~ 2.4 (±5%)
-        c_idle = LabClosure(
+        # All-labs closure on Tuesday -> both pc_a and pc_b are 0.0, server unaffected
+        c_all = LabClosure(
             department_id=None,
             start_date=tuesday,
             end_date=tuesday,
             reason="Maintenance",
-            usage_level="idle",
-            idle_fraction=0.25,
         )
-        db.session.add_all([c_off, c_idle])
+        db.session.add_all([c_dept, c_all])
         db.session.commit()
 
-        assert expected_kwh(pc, monday) == 0.0
-        idle_val = expected_kwh(pc, tuesday)
-        assert 0.23 <= idle_val <= 0.27
+        assert expected_kwh(pc_a, monday) == 0.0
+        assert 0.95 <= expected_kwh(pc_b, monday) <= 1.05
+
+        assert expected_kwh(pc_a, tuesday) == 0.0
+        assert expected_kwh(pc_b, tuesday) == 0.0
 
         srv_mon = expected_kwh(server, monday)
         srv_tue = expected_kwh(server, tuesday)
@@ -124,7 +137,7 @@ def test_real_telemetry_wins_and_closure_recompute_preserves_metered_rows(app, c
         assert tele_rec.source == "metered"
         dept_id = dept.dept_id
 
-    # Admin adds an 'off' Exam closure covering target_day -> auto-recomputes estimated rows ONLY
+    # Admin adds an Exam closure covering target_day -> auto-recomputes estimated rows ONLY
     resp = client.post(
         "/calendar",
         data={
@@ -132,8 +145,6 @@ def test_real_telemetry_wins_and_closure_recompute_preserves_metered_rows(app, c
             "start_date": target_day.isoformat(),
             "end_date": target_day.isoformat(),
             "reason": "Exam",
-            "usage_level": "off",
-            "idle_fraction": "0.3",
         },
         follow_redirects=True,
     )
@@ -179,6 +190,15 @@ def test_real_telemetry_wins_and_closure_recompute_preserves_metered_rows(app, c
     assert cli_res.exit_code == 0
     assert "Recomputed" in cli_res.output
     with app.app_context():
+        assert EnergyRecord.query.filter_by(asset_id=est_id, date=target_day).first().power_consumption == 0.0
+        assert EnergyRecord.query.filter_by(asset_id=met_id, date=target_day).first().power_consumption == 1.85
+
+        # recompute_existing_closures_energy() updates stale estimated rows and leaves metered alone
+        rec = EnergyRecord.query.filter_by(asset_id=est_id, date=target_day).first()
+        rec.power_consumption = 0.42
+        db.session.commit()
+        changed = recompute_existing_closures_energy()
+        assert changed >= 1
         assert EnergyRecord.query.filter_by(asset_id=est_id, date=target_day).first().power_consumption == 0.0
         assert EnergyRecord.query.filter_by(asset_id=met_id, date=target_day).first().power_consumption == 1.85
 
@@ -232,8 +252,6 @@ def test_working_day_averages_forecast_and_idle_pc_waste_on_closure(app):
                     start_date=wed,
                     end_date=wed,
                     reason="Vacation",
-                    usage_level="idle",
-                    idle_fraction=0.25,
                 ),
             ]
         )
@@ -268,8 +286,6 @@ def test_lab_calendar_permissions_validation_and_overlap_warning(app, client):
                 "start_date": "2026-12-20",
                 "end_date": "2026-12-21",
                 "reason": "Exam",
-                "usage_level": "off",
-                "idle_fraction": "0.3",
             },
         ).status_code
         == 403
@@ -280,8 +296,6 @@ def test_lab_calendar_permissions_validation_and_overlap_warning(app, client):
             start_date=date(2026, 12, 20),
             end_date=date(2026, 12, 22),
             reason="Holiday",
-            usage_level="off",
-            idle_fraction=0.3,
         )
         db.session.add(c)
         db.session.commit()
@@ -290,9 +304,16 @@ def test_lab_calendar_permissions_validation_and_overlap_warning(app, client):
     assert client.post(f"/calendar/{cid}/edit", data={}).status_code == 403
     assert client.post(f"/calendar/{cid}/delete").status_code == 403
 
-    # 2. Admin validation: end_date before start_date rejected; overlapping closure triggers warning
+    # 2. Admin page hides usage_level/idle_fraction, shows new wording & columns, and ignores extra fields
     client.get("/auth/logout")
     login_as(client, "admin@greencompute.local", "TestAdminPass1!")
+
+    page = client.get("/calendar")
+    assert page.status_code == 200
+    assert b"Energy for PCs and monitors is estimated as 0 kWh on closed days." in page.data
+    assert b"usage_level" not in page.data
+    assert b"idle_fraction" not in page.data
+    assert b"<th>Days</th>" in page.data
 
     bad_dates = client.post(
         "/calendar",
@@ -301,8 +322,6 @@ def test_lab_calendar_permissions_validation_and_overlap_warning(app, client):
             "start_date": "2026-12-25",
             "end_date": "2026-12-20",
             "reason": "Vacation",
-            "usage_level": "off",
-            "idle_fraction": "0.3",
         },
         follow_redirects=True,
     )
@@ -317,9 +336,14 @@ def test_lab_calendar_permissions_validation_and_overlap_warning(app, client):
             "end_date": "2026-12-23",
             "reason": "Exam",
             "usage_level": "idle",
-            "idle_fraction": "0.25",
+            "idle_fraction": "0.5",
         },
         follow_redirects=True,
     )
     assert overlap_resp.status_code == 200
     assert b"overlaps with" in overlap_resp.data
+    with app.app_context():
+        saved = LabClosure.query.filter_by(reason="Exam").first()
+        assert saved is not None
+        assert not hasattr(saved, "usage_level")
+        assert not hasattr(saved, "idle_fraction")

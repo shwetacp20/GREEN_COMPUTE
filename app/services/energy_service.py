@@ -86,23 +86,13 @@ def get_closures_overlapping(start_date, end_date, department_id=None):
 
 
 def closure_for_asset_day(closures, dept_id, day):
-    """Return the governing LabClosure for (dept_id, day) or None.
-
-    When multiple closures overlap the same day, 'off' overrides 'idle',
-    and lower idle_fraction wins among 'idle' closures.
-    """
-    matching = [
-        c
-        for c in (closures or ())
-        if c.start_date <= day <= c.end_date
-        and (c.department_id is None or c.department_id == dept_id)
-    ]
-    if not matching:
-        return None
-    off_closures = [c for c in matching if (c.usage_level or "off").lower() == "off"]
-    if off_closures:
-        return off_closures[0]
-    return min(matching, key=lambda c: float(c.idle_fraction if c.idle_fraction is not None else 0.3))
+    """Return the governing LabClosure for (dept_id, day) or None."""
+    for c in (closures or ()):
+        if c.start_date <= day <= c.end_date and (
+            c.department_id is None or c.department_id == dept_id
+        ):
+            return c
+    return None
 
 
 def is_working_day(day, dept_id=None, closures=None, holiday_dates=None):
@@ -126,8 +116,8 @@ def expected_kwh(asset, day, closures=None, holiday_dates=None):
 
     - base = rated_watts * daily_hours / 1000
     - Always-on devices (daily_hours >= 24) run at base regardless of weekends/closures.
-    - If day falls inside a LabClosure for the asset's dept (or all labs):
-      'off' -> 0.0; 'idle' -> base * idle_fraction.
+    - If day falls inside a LabClosure for the asset's dept (or all labs), non-24h
+      devices are estimated as 0.0 kWh.
     - Otherwise weekday -> base, weekend/holiday -> configured 20-40% of base.
     - Applies deterministic +/-5% seeded daily variation per asset and date.
     """
@@ -150,19 +140,13 @@ def expected_kwh(asset, day, closures=None, holiday_dates=None):
         )
         closure = closure_for_asset_day(active_closures, asset.dept_id, day)
         if closure is not None:
-            if (closure.usage_level or "off").lower() == "off":
-                return 0.0
-            level = max(
-                0.0,
-                min(1.0, float(closure.idle_fraction if closure.idle_fraction is not None else 0.3)),
-            )
+            return 0.0
+        holidays = holiday_dates if holiday_dates is not None else _parse_holiday_dates()
+        if day.weekday() >= 5 or day in holidays:
+            lo, hi = _get_weekend_fraction_range()
+            level = rng.uniform(lo, hi)
         else:
-            holidays = holiday_dates if holiday_dates is not None else _parse_holiday_dates()
-            if day.weekday() >= 5 or day in holidays:
-                lo, hi = _get_weekend_fraction_range()
-                level = rng.uniform(lo, hi)
-            else:
-                level = 1.0
+            level = 1.0
 
     jitter = rng.uniform(0.95, 1.05)
     return round(base_kwh * level * jitter, 3)
@@ -766,6 +750,54 @@ def recompute_energy_records(from_date, to_date, department_id=None):
     return len(rows)
 
 
+def recompute_existing_closures_energy():
+    """Recompute estimated/backfilled EnergyRecord rows for all existing closure dates.
+
+    Never touches rows where source == 'metered'. Returns the count of rows changed.
+    """
+    closures = LabClosure.query.all()
+    if not closures:
+        return 0
+
+    factor = get_emission_factor()
+    holiday_dates = _parse_holiday_dates()
+    seen_ids = set()
+    changed = 0
+
+    for closure in closures:
+        rows = _recompute_query(
+            closure.start_date,
+            closure.end_date,
+            department_id=closure.department_id,
+        ).all()
+        for rec in rows:
+            if rec.energy_id in seen_ids or rec.asset is None or rec.date is None:
+                continue
+            seen_ids.add(rec.energy_id)
+            kwh = expected_kwh(
+                rec.asset, rec.date, closures=closures, holiday_dates=holiday_dates
+            )
+            factor_used = (
+                float(rec.emission_factor_used)
+                if rec.emission_factor_used is not None
+                else factor
+            )
+            co2 = round(kwh * factor_used, 3)
+            if (
+                rec.power_consumption != kwh
+                or rec.carbon_emission != co2
+                or rec.source != "estimated"
+            ):
+                rec.power_consumption = kwh
+                rec.carbon_emission = co2
+                rec.source = "estimated"
+                changed += 1
+
+    if changed:
+        db.session.commit()
+    return changed
+
+
 def _cleanup_query(older_than_days=90, today=None):
     """Build query matching backfilled=True rows strictly older than older_than_days."""
     cutoff = (today or date.today()) - timedelta(days=int(older_than_days))
@@ -1084,8 +1116,8 @@ def get_carbon_reduction_plan(days=30, today=None):
 
         closure = closure_for_asset_day(closures, asset.dept_id, rec.date)
         if closure is not None:
-            # Even if the closure is 'idle' (or 'off'), a non-24h PC left on/idle with
-            # metered telemetry counts as wasted energy during a lab closure.
+            # A non-24h PC left on with metered telemetry counts as wasted energy
+            # during a lab closure.
             closure_waste_kwh += row_kwh
             closure_waste_co2 += row_co2
             wasted_items.append(
@@ -1094,7 +1126,7 @@ def get_carbon_reduction_plan(days=30, today=None):
                     "date": rec.date,
                     "kwh": round(row_kwh, 3),
                     "co2": round(row_co2, 3),
-                    "reason": f"On/idle during lab closure ({closure.reason})",
+                    "reason": f"On during lab closure ({closure.reason})",
                 }
             )
             seen_closure_assets.add(asset.asset_name)
